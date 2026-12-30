@@ -1,0 +1,47 @@
+# BLOOD-3D · Bloodshot on Windows
+
+![BLOOD-3D: code-first scenes and Windows GPU rendering](docs/brand/banner.svg)
+
+A source fork of [Anomaly's Bloodshot](https://github.com/anomalyco/bloodshot) for people who want to **describe a scene in Blood, trace it on a Windows GPU, and check the result against the CPU**. The first release focuses on analytic sphere clouds, alpha coverage, procedural fog and keeping unchanged texture data on the GPU between frames.
+
+**[Build on Windows](docs/windows.md) · [Benchmark data](docs/benchmarks.md) · [Contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)**
+
+### See the difference
+
+| CPU reference | Windows GPU (Vulkan / wgpu) |
+|:---:|:---:|
+| ![CPU frame: tinted ellipsoids and an alpha-cutout card](docs/images/spheres-cpu.png) | ![GPU frame: the same analytic scene](docs/images/spheres-wgpu.png) |
+| ![CPU frame: procedural fog over a planar surface](docs/images/fog-cpu.png) | ![GPU frame: the same density variation and lighting](docs/images/fog-wgpu.png) |
+
+These are matched native renders, not concept art. In the first pair only **two RGB channel values** differ by one level out of 255; in the second, just one. In both tests the aim is the same picture on the GPU, not a more dramatic grade. Both [scene files](fixtures/) are included and use no external meshes or textures.
+
+### What changed
+
+- Analytic sphere rendering on wgpu, including droplet stretch, tint, rotation and alpha-tested interactions with triangle geometry.
+- GPU support for procedural height fog, linear environment filtering and specular antialiasing on the tested paths.
+- Resident texture-atlas reuse with bounded parallel CPU packing. On one four-frame eye sequence it cut total atlas writes **75%**, not total render time: warm time fell from 9.40 s to 9.20 s on average across two candidate runs.
+- The verifier and regression tests distinguish the paths implemented here from unsupported features.
+
+### How fast?
+
+Same Windows laptop, CPU path trace versus warmed NVIDIA RTX 5070 Laptop GPU path trace. Same scene inputs, resolution (1600 × 900) and 48 samples per pixel on both paths.
+
+| Still | CPU | Warm GPU | CPU time ÷ GPU time |
+|---|---:|---:|---:|
+| Hand | 8.318 s | 2.540 s | 3.28× |
+| Eye | 24.770 s | 14.866 s | 1.67× |
+| Stars | 12.784 s | 1.814 s | 7.05× |
+
+Not a Blender comparison, a Linux-versus-Windows speedup, or a real-time frame-rate claim. A cold Earth test was **slower and noisier** on GPU. The [full notes](docs/benchmarks.md) separate shader startup, warm execution, image differences and video finishing.
+
+### What's in this repository?
+
+The 20 edited engine/test files live under [src](src/). The [upstream](https://github.com/anomalyco/bloodshot/tree/dec5773b290b42b55f097c703e7cc4fdd0b55b7e) submodule pins the unmodified public source. The [materializer](tools/materialize.py) joins the two and verifies the **entire engine Git tree**, not just the changed files, against the tested candidate before adding the two public fixtures. The result is a buildable source checkout, not a Windows binary installer. Blood 0.0.23 is pinned; Windows x64 support was already experimental upstream. This fork extends the rendering paths, not the Blood language itself.
+
+No third-party film kit, private scenes, benchmark footage, camera takes, SDK binaries or artist texture packs are bundled. The public fixtures can be built without them.
+
+### License and community
+
+Forks and pull requests are welcome. Engine code: [MIT](LICENSE), original copyright © 2026 Anomaly. See [notices](NOTICES.md) for third-party components and fork attribution. Independent project, not an official Anomaly or NVIDIA release.
+
+If these Windows rendering tools help your work, you can [support the maintainer on Ko-fi](https://ko-fi.com/maximilian54).

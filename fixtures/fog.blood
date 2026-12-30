@@ -1,0 +1,33 @@
+namespace bloodshot.h3d_gpu_fog_fixture
+priv fn v(x:f32,y:f32,z:f32) -> bloodshot.V3 { bloodshot.v3(x,y,z) }
+pub struct Fixture { priv panel:bloodshot.MeshId }
+impl bloodshot.Painter for Fixture {
+    fn draw(r:Fixture,sample:bloodshot.Sample,mut stage:bloodshot.Stage,mut view:ui.View<bloodshot.PreviewMsg>) {
+        view.stack("fog",ui.Box { w:ui.Sizing.Fill,h:ui.Sizing.Fill }) { mut _v =>
+            let seconds=sample.t_ns.to_f32()/1000000000.0
+            let cam=bloodshot.Camera3D { eye:v(0.0,12.0,0.0),target:v(0.0,-12.0,-150.0),fov_y_deg:50.0,focus_distance:150.0 }
+            stage.scene3d.begin(cam,bloodshot.Trace3D {
+                spp:8u32,bounces:1u32,denoise_passes:0u32,environment:v(0.08,0.13,0.23),
+                zenith:v(0.12,0.25,0.45),dome_power:1.0,sample_key:.Some(7u64),firefly_limit:0.0
+                fog:bloodshot.Fog {density:0.015,height_falloff:0.022,base_y:0.0,start_m:1.0,max_opacity:0.94,
+                    color:v(0.4,0.5,0.6),sky_distance_m:150.0,sky_blend:0.45,sun_inscatter:0.05,anisotropy:0.6,
+                    variation:0.85,frequency:0.03,time_s:seconds,loop_hz:0.25}
+            })
+            stage.scene3d.directional(r.panel,v(0.2,-0.5,-1.0).unit(),0.3,v(2.0,2.0,2.0))
+            stage.scene3d.instance(r.panel,bloodshot.Transform3D.at(v(-18.0,0.0,-50.0)).scaled(24.0,18.0,1.0),bloodshot.Material3D { albedo:v(0.15,0.13,0.1),base_ior:1.0,roughness:1.0 })
+        }
+    }
+}
+priv fn film() -> bloodshot.Scene<Fixture> fails { bloodshot.Error } {
+    let g=bloodshot.Geometry3D {}
+    let panel=g.add(bloodshot.Mesh3D.panel())
+    let seq=bloodshot.Seq.new()
+    let _=seq.beat("Optical fog fixture")
+    seq.seek(bloodshot.ms(4200))
+    bloodshot.Scene<Fixture> { title:"GPU procedural fog comparison",duration_ns:bloodshot.ms(4200),rig:Fixture {panel},geometry:move g,spec:bloodshot.CanvasSpec {fps:bloodshot.Fps(24u32),..bloodshot.CanvasSpec.hd1080p60()},tl:seq.compile_timeline()?,audio:[] }
+}
+pub fn main()->u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(film()?) } catch { e => { std.sys.Stdio.eprintln("Fixture: ${e.detail}");1u8 } }
+    }
+}

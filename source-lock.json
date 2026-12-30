@@ -1,0 +1,29 @@
+{
+  "upstream": "https://github.com/anomalyco/bloodshot.git",
+  "base": "dec5773b290b42b55f097c703e7cc4fdd0b55b7e",
+  "base_tree": "8c2b683ccf6542c60d99559f9a733c7864edc4a0",
+  "candidate": "9fb9bf9a23a132706f06cca043162c46a268433a",
+  "candidate_tree": "b2e4d5c850c066500a7cecc3c56402b8d53bb70f",
+  "files": {
+    "src/host/tests/pathtrace_linux_wgpu_fallback_tests.blood": "b0aa40e43236e1c32a55382103c769d8a9f71519408e713fee63471b0e836c13",
+    "src/linux/trace/gpu/air.wgsl.inc": "0146170eb3ee0df38d3db1f84e4efa5d5d48342c89b2dc5b2ce0e54488436602",
+    "src/linux/trace/gpu/closure.wgsl.inc": "51a11524c4ad6a5a4593de40a48857246e11531395536981e6944fe4689b082a",
+    "src/linux/trace/gpu/dispatch.c": "508c4b2ead43f7503c727486949ad8a61264e317883bd91a1de00d0bd5e0622a",
+    "src/linux/trace/gpu/film.wgsl.inc": "db4e723cdc124e96f3caf6f84f74d792cbaadd43b81938f1ad5ed3310aac6c2d",
+    "src/linux/trace/gpu/hit.wgsl.inc": "b8922d2a36e10764f352b013a21a961edd45c650b6d1e1994d1aa58f91d1517e",
+    "src/linux/trace/gpu/light.wgsl.inc": "0de5756b17fde3e9f291a23e06990fa9415faad8c789cdcd26379d93e1da9e59",
+    "src/linux/trace/gpu/packet.c": "3325a1c995aab11c5ac85cde2d8de314a11f8ad4cabe8f2d1e1a7fa10f0aad9b",
+    "src/linux/trace/gpu/packet.h": "906d83f2e2b5837672e444544800d5382adfae4360fae88cba393ed7c981f0e4",
+    "src/linux/trace/gpu/path.wgsl.inc": "c3c734c5fdc0925737178285e53b1625a7a62a9d922ae187f2461df63524f9cd",
+    "src/linux/trace/gpu/probes.wgsl.inc": "b6a5dbb7eecb0518ab38adaaec6e18521e887ff53c5ac4cc85a92256b5402139",
+    "src/linux/trace/gpu/reuse.wgsl.inc": "9fb4139f30c09f7784354aa232390618519ef31eb26493606f5b5218c6b0822d",
+    "src/linux/trace/gpu/texture.wgsl.inc": "efbbf5c1c0441ef25e092960024cd8193fb393d5576cb6ac141d31aafb6004ad",
+    "src/linux/trace/maps.c": "62a75abab8a77c2f2971fdfdf99a8d028792a80aaabbbf9efce16c46fec77b90",
+    "src/linux/trace/maps.h": "1c7901ffb634de8bdc7b2a1d54f252e31aa5d3c2a92c88b8b8935f757efbde6e",
+    "src/linux/trace/spheres.c": "388943d511fa0988f2e63c3c3a50018ef41633a658f0e0a8e76e17d711f44f4d",
+    "src/linux/trace/spheres_packet.h": "514c9f346caac1ef37f35ff2012aebaaa052c07c73cd61776297b3af0fae66c5",
+    "src/verify/scene/scene3d_mat_ext.blood": "937bad1f0e9e065420d1c59579b9189b2e030321bd6cd78fbe53e72595fe8bcb",
+    "src/verify/scene/scene3d_mat_ext_tests.blood": "b60abb16bc5200206a18a8d1ef93f4cd47e104ef8393f9df89f961ad6e06b4d4",
+    "src/verify/scene/scene3d_material_tests.blood": "90fb5588bac0cd9e3bdeb3cd1dcf7ddae4cb19921d4c8955c030f79185bf99db"
+  }
+}

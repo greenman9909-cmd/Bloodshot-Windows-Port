@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="170" viewBox="0 0 1000 170" role="img" aria-labelledby="t d">
+<title id="t">BLOOD-3D</title><desc id="d">Windows GPU renderer for Blood scenes. Three offset glowing planes form its mark.</desc>
+<defs><linearGradient id="bg"><stop stop-color="#161420"/><stop offset="1" stop-color="#1b222a"/></linearGradient><linearGradient id="a"><stop stop-color="#ff536e"/><stop offset="1" stop-color="#ffb28a"/></linearGradient></defs>
+<rect width="1000" height="170" rx="14" fill="url(#bg)"/>
+<g transform="translate(36,21)" stroke-linejoin="round"><path d="M8 80 66 44l58 36-58 36z" fill="#332038" stroke="#b65675" stroke-width="3"/><path d="M8 64 66 28l58 36-58 36z" fill="#502d46" stroke="#f46a89" stroke-width="3"/><path d="M8 48 66 12l58 36-58 36z" fill="url(#a)"/><path d="m31 48 35-22 35 22-35 22z" fill="#372439"/></g>
+<text x="192" y="90" fill="#fbf8f2" font-family="system-ui,Segoe UI,sans-serif" font-weight="700" font-size="66" letter-spacing="2">BLOOD-3D</text>
+<text x="198" y="126" fill="#b5bfca" font-family="Consolas,monospace" font-size="18">Code-first scenes  /  Windows GPU rendering</text>
+</svg>
