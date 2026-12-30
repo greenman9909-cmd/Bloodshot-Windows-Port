@@ -1,4 +1,4 @@
-# Contributing to BLOOD-3D
+# Contributing to Bloodshot — Improved Native Windows Port
 
 Forks, experiments, bug reports and pull requests are welcome. Good contributions include a small redistributable scene, a concrete improvement or a repeatable failure.
 

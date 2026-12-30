@@ -1,8 +1,14 @@
-# BLOOD-3D · Bloodshot on Windows
+# Bloodshot — Improved Native Windows Port
 
-![BLOOD-3D: code-first scenes and Windows GPU rendering](docs/brand/banner.svg)
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/anomalyco/bloodshot/dec5773b290b42b55f097c703e7cc4fdd0b55b7e/docs/brand/bloodshot-dark.svg">
+    <img alt="Bloodshot" width="880" src="https://raw.githubusercontent.com/anomalyco/bloodshot/dec5773b290b42b55f097c703e7cc4fdd0b55b7e/docs/brand/bloodshot-light.svg">
+  </picture>
+  <p><strong>AI-first 3D production in Blood. Native Windows GPU rendering.</strong></p>
+</div>
 
-A source fork of [Anomaly's Bloodshot](https://github.com/anomalyco/bloodshot) for people who want to **describe a scene in Blood, trace it on a Windows GPU, and check the result against the CPU**. Built for artists, developers, and AI-assisted scene authoring who need precise, repeatable control. The first release focuses on analytic sphere clouds, alpha coverage, procedural fog and keeping unchanged texture data on the GPU between frames.
+A source fork of [Anomaly's Bloodshot](https://github.com/anomalyco/bloodshot) for AI agents and code-first creators who want to **describe a scene in Blood, trace it on a Windows GPU, and check the result against the CPU**. The design prioritizes declarative scene code, reproducible commands, and direct agent control rather than a click-driven interface. The first release focuses on analytic sphere clouds, alpha coverage, procedural fog and keeping unchanged texture data on the GPU between frames.
 
 **[Engineering updates](docs/development-log.md) | [Build on Windows](docs/windows.md) · [Benchmark data](docs/benchmarks.md) · [Contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)**
 
@@ -48,11 +54,11 @@ No third-party film kit, private scenes, benchmark footage, camera takes, SDK bi
 
 **Build something with us.**
 
-- [Start a discussion](https://github.com/greenman9909-cmd/BLOOD-3D/discussions): ideas, workflows and feedback.
-- [Report an issue](https://github.com/greenman9909-cmd/BLOOD-3D/issues/new/choose): reproducible failures and benchmarks.
-- [Open a pull request](https://github.com/greenman9909-cmd/BLOOD-3D/pulls): bring a tested improvement and show your evidence.
+- [Start a discussion](https://github.com/greenman9909-cmd/Bloodshot-Windows-Port/discussions): ideas, workflows and feedback.
+- [Report an issue](https://github.com/greenman9909-cmd/Bloodshot-Windows-Port/issues/new/choose): reproducible failures and benchmarks.
+- [Open a pull request](https://github.com/greenman9909-cmd/Bloodshot-Windows-Port/pulls): bring a tested improvement and show your evidence.
 - [Roadmap](ROADMAP.md): the next technical milestones and what counts as a win.
 
 Forks and pull requests are welcome. Engine code: [MIT](LICENSE), original copyright © 2026 Anomaly. See [notices](NOTICES.md) for third-party components and fork attribution. Independent project, not an official Anomaly or NVIDIA release.
 
-The [standalone project mark](docs/brand/mark.svg) is available alongside the banner. If these Windows rendering tools help your work, you can [support the maintainer on Ko-fi](https://ko-fi.com/maximilian54).
+The Bloodshot wordmark is displayed from the pinned upstream repository and credited to Anomaly; this is an independent community Windows port. If these Windows rendering tools help your work, you can [support the maintainer on Ko-fi](https://ko-fi.com/maximilian54).

@@ -7,11 +7,11 @@ This is a record of experiments, not a feature checklist for the current release
 | Experiment | Measured result | Status |
 |---|---|---|
 | CPU preparation ahead of GPU rendering, 18 frames 640 × 360, 24 spp | 89.426 → 77.258 s (13.6% shorter); 23.075 s real overlap, identical raw PNG, JPEG and silent MP4; resume verified | Separate pipeline candidate; wrapper not shipped |
-| Index-range interning, actual four-frame geometry input | 24.05 → 4.06 MB (83.1% lower); exact 45 mesh spans, all 12.2M vertex words; native parser fixture 17–29% faster | Isolated loader candidate; full renderer pending |
+| Index-range interning, actual four-frame geometry input | 24.05 → 4.06 MB (83.1% lower); exact 45 mesh spans, all 12.2M vertex words; native parser fixture 17–29% faster | Native integration candidate: 30/30 exact raw NVIDIA frames across eye, hand and stars; eye load 113.756 → 92.166 ms (19.0% shorter) and peak working set 644.59 → 609.11 MiB. Two warm pairs are not enough to establish stable whole-render acceleration; not shipped. |
 | Static sphere hierarchy reuse, 24 exposures | 101.1 → 11.1 ms construction stage, exact node/primitive ordering | Prototype, small absolute time saved |
 | BVH construction, actual 122,596 triangles | 13–16.5% shorter median tree builds, exact node and primitive ordering | Isolated CPU candidate, not render-time gain |
 | Rigid transform interpolation, 1,025 native mathematical samples | At a 90° turn midpoint, radius 0.7071 → 1.0; strict mode rejects shear | Opt-in candidate, full scene visual test pending |
-| RTX ray query | Physical adapter advertises required Vulkan acceleration and ray-query features; isolated native executable and shader compiled | Hardware dispatch and performance pending |
+| RTX ray query | Physical adapter advertises required Vulkan acceleration and ray-query features; isolated native executable and shader compiled | Hardware dispatch on RTX 5070: no missing broad candidates, but 312/24,636 strict numeric comparisons differed; exact rounding investigation, no promotion or speed claim. |
 | Import interoperability | Original skinned GLB fixture, three sampled poses; 4/4 CPU VM static-import tests and 22 unsupported-input rejection controls | Evaluated GLB frames only; full native skinned rig import and .blend conversion not yet delivered |
 
 ### Tests that did not earn promotion
@@ -25,4 +25,4 @@ This is a record of experiments, not a feature checklist for the current release
 
 Persistent native device/pipeline lifetime with explicit scene ownership, verified device-loss handling, incremental geometry and texture reuse, direct hardware ray-query feasibility, typed natural-motion controls, and a high-fidelity open-format asset bridge. New source will be published only after relevant integration and regression tests pass. No claim of Blender feature parity or production-ready long-form animation yet.
 
-Work is reproducible and contributions are welcome. [Report an issue](https://github.com/greenman9909-cmd/BLOOD-3D/issues/new/choose) or [discuss an experiment](https://github.com/greenman9909-cmd/BLOOD-3D/discussions).
+Work is reproducible and contributions are welcome. [Report an issue](https://github.com/greenman9909-cmd/Bloodshot-Windows-Port/issues/new/choose) or [discuss an experiment](https://github.com/greenman9909-cmd/Bloodshot-Windows-Port/discussions).

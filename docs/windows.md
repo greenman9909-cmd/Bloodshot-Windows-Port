@@ -5,8 +5,8 @@
 In PowerShell:
 
 ~~~powershell
-git clone https://github.com/greenman9909-cmd/BLOOD-3D.git
-cd BLOOD-3D
+git clone https://github.com/greenman9909-cmd/Bloodshot-Windows-Port.git
+cd Bloodshot-Windows-Port
 git submodule update --init --depth 1 upstream
 python tools/materialize.py --check
 python tools/materialize.py
