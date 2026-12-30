@@ -1,0 +1,59 @@
+/// Original synthetic rig-spin proof. No source assets or production film.
+namespace bloodshot.shot
+
+priv fn rv_spin(strict:bool) -> Vec<f32> needs { bloodshot.Host,std.sys.Fs } fails { Error,bloodshot.Error } {
+    let a=Assembly.new("rigid-rim-proof")
+    let tab=bloodshot.Mesh3D.panel()
+    for i in 0u64..4u64 {
+        tab.positions[i].x=0.84+tab.positions[i].x*0.24
+        tab.positions[i].y=tab.positions[i].y*0.16
+    }
+    let p=a.mesh("rim-tab",move tab,BodySpec {
+        finish:Finish { mat:bloodshot.Material3D { emission:bloodshot.v3(1.0,1.0,1.0) } }
+    })
+    let rig=Assembly.seal(move a)?
+    let g=bloodshot.Geometry3D {}
+    rig.install(mut g)?
+    let s=bloodshot.Scene3D {}
+    let cam=bloodshot.Camera3D { eye:bloodshot.v3(0.0,0.0,1.2),target:bloodshot.v3(0.0,0.0,0.0),focus_distance:1.2,fov_y_deg:90.0 }
+    s.begin_shutter(cam,cam,bloodshot.Trace3D { sample_key:.Some(13u64),spp:128u32,bounces:1u32,denoise_passes:0u32,firefly_limit:0.0 })
+    let open=Exposure { poses:[(p,bloodshot.Transform3D {}.rotated_about(bloodshot.v3(0.0,0.0,1.0),-std.f32.PI/4.0))] }
+    let close=Exposure { poses:[(p,bloodshot.Transform3D {}.rotated_about(bloodshot.v3(0.0,0.0,1.0),std.f32.PI/4.0))] }
+    if strict { rig.expose_with_motion(mut s,open,close,ShutterMotion.RigidTrs)? }
+    else { rig.expose(mut s,open,close)? }
+    bloodshot.trace_size(g,s,64u32,64u32)?
+}
+priv fn rv_band(img:[f32],x_world:f32) -> f32 {
+    let cx=((x_world/1.2*0.5+0.5)*64.0).to_u64()
+    let sum=0.0f32
+    for dy in 31u64..34u64 {
+        for dx in (cx-1)..(cx+2) { sum+=img[4*(dy*64+dx)] }
+    }
+    sum/9.0
+}
+/// Save grayscale display bytes from actual linear render, same monotonic sqrt transfer for both.
+priv fn rv_dump(img:[f32],path:str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let data:Vec<u8>=[]
+    for i in 0u64..(64u64*64u64) {
+        let v=img[4u64*i]
+        let clamped=if v<0.0 {0.0f32} else if v>1.0 {1.0f32} else {v}
+        data.push((std.f32.sqrt(clamped)*255.0).to_u64().to_u8())
+    }
+    std.sys.Fs.write(path,data)?
+}
+test "rigid shutter visual: 90-degree rig tab preserves arc radius with exact endpoint inputs" {
+    provide { bloodshot.Host,std.sys.SystemFs,std.sys.SystemStdio } {
+        let aff=rv_spin(false)?
+        let trs=rv_spin(true)?
+        let outer_a=rv_band(aff.view_of(),0.84)
+        let outer_t=rv_band(trs.view_of(),0.84)
+        let pinch_a=rv_band(aff.view_of(),0.84*std.f32.sqrt(0.5))
+        let pinch_t=rv_band(trs.view_of(),0.84*std.f32.sqrt(0.5))
+        std.sys.Stdio.eprintln("rig90 A/B: affine outer=$outer_a pinch=$pinch_a; rigid outer=$outer_t pinch=$pinch_t")
+        rv_dump(aff.view_of(),"target/rigid-trs-proof-affine.gray")?
+        rv_dump(trs.view_of(),"target/rigid-trs-proof-strict.gray")?
+        assert outer_a<0.001 && pinch_a>0.02
+        assert outer_t>0.02 && pinch_t<0.001
+        for x in trs.view_of() { assert std.f32.is_finite(x) && x>=0.0 }
+    }
+}

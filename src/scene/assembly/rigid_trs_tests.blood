@@ -1,0 +1,104 @@
+/// Original synthetic, host-free candidate regression tests. Stage in isolated src/scene/assembly.
+namespace bloodshot.shot
+
+priv fn rigid_rejection(r:Rig,mut s:bloodshot.Scene3D,open:Exposure,close:Exposure) -> str fails { Error } {
+    let before=s.params.clone()
+    let names=s.name_spans.clone()
+    let why=try { r.expose_with_motion(mut s,open,close,ShutterMotion.RigidTrs)?; "" } catch {
+        Error.Invalid { part,why } => "$part: $why"
+        e => fail e
+    }
+    assert_words_eq(s.params,before)
+    assert s.name_spans.len()==names.len()
+    for i in 0u64..names.len() { assert s.name_spans[i]==names[i] }
+    why
+}
+
+test "rigid shutter policy: legacy equals explicit affine, mirror anchors and exact TRS endpoints" {
+    let a=Assembly.new("paired-contact")
+    let p=a.mesh("foot-proxy",unit_tri(),BodySpec {
+        pose:bloodshot.Transform3D.at(bloodshot.v3(0.0,0.0,0.35)), sides:.MirrorZ,
+    })
+    let _=a.mesh("static-floor",unit_tri(),BodySpec {})
+    let rig=Assembly.seal(move a)?
+    let g=bloodshot.Geometry3D {}
+    install_pure(mut rig,mut g)?
+    let open=Exposure {}
+    let close=Exposure { poses:[(p,yaw_m(deg(90.0)))] }
+    let legacy=bloodshot.Scene3D {}
+    legacy.begin(make_cam(),bloodshot.Trace3D {})
+    rig.expose(mut legacy,open,close)?
+    let explicit=bloodshot.Scene3D {}
+    explicit.begin(make_cam(),bloodshot.Trace3D {})
+    rig.expose_with_motion(mut explicit,open,close,ShutterMotion.Affine)?
+    assert_words_eq(legacy.params,explicit.params)
+    let strict=bloodshot.Scene3D {}
+    strict.begin(make_cam(),bloodshot.Trace3D {})
+    rig.expose_with_motion(mut strict,open,close,ShutterMotion.RigidTrs)?
+    assert strict.params.len()==T_CAM_WORDS+3u64*T_INST_WORDS
+    assert strict.params.len()==legacy.params.len()
+    for i in 0u64..strict.params.len() {
+        if i==T_CAM_WORDS+71u64 || i==T_CAM_WORDS+T_INST_WORDS+71u64 {
+            assert strict.params[i]==3.0 && legacy.params[i]==1.0
+        } else { assert strict.params[i]==legacy.params[i] }
+    }
+    // Contact anchor is local origin; endpoint translation is unchanged on each side.
+    for i in 0u64..2u64 {
+        let at=T_CAM_WORDS+i*T_INST_WORDS
+        assert record_det(strict,i)>0.0
+        assert strict.params[at+12u64]==strict.params[at+68u64]
+        assert strict.params[at+13u64]==strict.params[at+69u64]
+        assert strict.params[at+14u64]==strict.params[at+70u64]
+    }
+    assert std.f32.abs(record_origin(strict,0u64).z-0.35)<1.0e-6
+    assert std.f32.abs(record_origin(strict,1u64).z+0.35)<1.0e-6
+    assert strict.params[T_CAM_WORDS+2u64*T_INST_WORDS+71u64]==0.0
+}
+
+test "rigid shutter policy: world hierarchy shear and scale change fail atomically" {
+    let a=Assembly.new("nested")
+    let scaled=a.group("scaled",.Root,bloodshot.Transform3D {}.scaled(2.0,1.0,1.0))
+    let p=a.mesh("child",unit_tri(),BodySpec { on:.Under(scaled) })
+    let rig=Assembly.seal(move a)?
+    let g=bloodshot.Geometry3D {}
+    install_pure(mut rig,mut g)?
+    let s=bloodshot.Scene3D {}
+    s.begin(make_cam(),bloodshot.Trace3D {})
+    let sheared=Exposure { poses:[(p,yaw_m(deg(35.0)))] }
+    rig.expose(mut s,Exposure {},sheared)?
+    assert s.params[T_CAM_WORDS+71u64]==1.0
+    assert (rigid_rejection(rig,mut s,Exposure {},sheared)?)=="child: RigidTrs requires finite positive orthogonal world close endpoint"
+    let change=Exposure { poses:[(p,bloodshot.Transform3D {}.scaled(1.0,1.1,1.0))] }
+    assert (rigid_rejection(rig,mut s,Exposure {},change)?)=="child: RigidTrs requires unchanged world axis lengths"
+}
+
+test "rigid shutter policy: emitted scatter composition is checked before any draw" {
+    let a=Assembly.new("scattered")
+    let parent=a.group("parent",.Root,bloodshot.Transform3D {}.scaled(2.0,1.0,1.0))
+    let _=a.mesh("first",unit_tri(),BodySpec {})
+    let _=a.scatter("copies",unit_tri(),ScatterSpec { on:.Under(parent), poses:[bloodshot.Transform3D {},yaw_m(deg(35.0))] })
+    let rig=Assembly.seal(move a)?
+    let g=bloodshot.Geometry3D {}
+    install_pure(mut rig,mut g)?
+    let s=bloodshot.Scene3D {}
+    s.begin(make_cam(),bloodshot.Trace3D {})
+    assert (rigid_rejection(rig,mut s,Exposure {},Exposure {})?)=="copies: RigidTrs requires finite positive orthogonal world open endpoint"
+    assert s.params.len()==T_CAM_WORDS
+}
+
+test "rigid shutter policy: explicit light and emission constraints reject unsupported changes" {
+    let a=Assembly.new("controlled")
+    let p=a.mesh("prop",unit_tri(),BodySpec {})
+    let l=a.light("lamp",.Sun { direction:bloodshot.v3(0.0,-1.0,0.0),radius_deg:1.0,irradiance:bloodshot.v3(1.0,1.0,1.0) })
+    let rig=Assembly.seal(move a)?
+    let g=bloodshot.Geometry3D {}
+    install_pure(mut rig,mut g)?
+    let s=bloodshot.Scene3D {}
+    s.begin(make_cam(),bloodshot.Trace3D {})
+    let move_lamp=Exposure { poses:[(l,yaw_m(deg(20.0)))] }
+    assert (rigid_rejection(rig,mut s,Exposure {},move_lamp)?)=="lamp: RigidTrs does not interpolate moving lights"
+    let open=Exposure { emits:[(p,.Scale(1.0))] }
+    let close=Exposure { emits:[(p,.Scale(2.0))] }
+    assert (rigid_rejection(rig,mut s,open,close)?)=="prop: RigidTrs does not interpolate emission endpoints"
+    assert s.params.len()==T_CAM_WORDS
+}
