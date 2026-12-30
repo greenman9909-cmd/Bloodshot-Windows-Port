@@ -1,10 +1,16 @@
 # Changelog
 
+## Shared immutable mesh topology
+
+- Added opt-in `Geometry3D.add_shared_topology` and `Geometry3D.shutter_mesh_shared_topology`, preserving independent vertex data and exact local index order; invalid or mismatched sources fail without mutation.
+- Added original synthetic regression and visual fixture. All eight CPU/RTX raw PNGs were byte-identical across storage modes; stored index words fell from 18 to 6.
+- Combined revision passed 16/16 selected native tests and repeated rigid-motion CPU/RTX proof. Default paths remain unchanged.
+
 ## Rigid motion and verified visual comparisons
 
 - Added opt-in `Rig.expose_with_motion` with strict `ShutterMotion.RigidTrs`; existing affine default unchanged, unsupported scale/shear/light/emission interpolation rejected.
 - Added native and VM regression tests plus an original synthetic CPU/GPU visual fixture.
-- Added attributed native-port render comparisons and constrained benchmark findings. Hardware ray queries and the new public topology API remain experimental.
+- Added attributed native-port render comparisons and constrained benchmark findings. Hardware ray queries remain experimental.
 
 ## Initial Windows GPU source release
 

@@ -1,0 +1,122 @@
+// Original synthetic geometry only; no external assets.
+namespace bloodshot
+
+priv fn shared_fixture_mesh(side:u64,z:f32) -> Mesh3D {
+    let m=Mesh3D {}
+    for y in 0..side {
+        for x in 0..side {
+            m.positions.push(v3(x.to_f32()/side.to_f32(),y.to_f32()/side.to_f32(),z))
+            m.normals.push(v3(0.0,0.0,1.0))
+            m.uvs.push(UV3D { u:x.to_f32()/side.to_f32(),v:y.to_f32()/side.to_f32() })
+        }
+    }
+    for y in 0..side-1 {
+        for x in 0..side-1 {
+            let a=(y*side+x).to_u32()
+            let b=a+1u32
+            let c=a+side.to_u32()
+            let d=c+1u32
+            m.indices.push(a);m.indices.push(b);m.indices.push(c)
+            m.indices.push(b);m.indices.push(d);m.indices.push(c)
+        }
+    }
+    m
+}
+priv fn shared_fixture_assert_logical(a:Geometry3D,b:Geometry3D) {
+    assert a.vertices.len()==b.vertices.len()
+    assert a.spans.len()==b.spans.len()
+    for i in 0..a.vertices.len() {
+        assert a.vertices[i].to_bits()==b.vertices[i].to_bits()
+    }
+    for j in 0..a.spans.len()/4 {
+        let k=j*4
+        assert a.spans[k]==b.spans[k] && a.spans[k+1]==b.spans[k+1] && a.spans[k+3]==b.spans[k+3]
+        let n=a.spans[k+3].to_u64()
+        let x=a.spans[k+2].to_u64()
+        let y=b.spans[k+2].to_u64()
+        for i in 0..n { assert a.indices[x+i]==b.indices[y+i] }
+    }
+    assert a.maps.len()==b.maps.len() && a.map_count==b.map_count
+    for i in 0..a.maps.len() { assert a.maps[i]==b.maps[i] }
+}
+priv fn shared_fixture_assert_same(a:Geometry3D,b:Geometry3D) {
+    shared_fixture_assert_logical(a,b)
+    assert a.generation==b.generation && a.indices.len()==b.indices.len()
+    for i in 0..a.indices.len() { assert a.indices[i]==b.indices[i] }
+    for i in 0..a.spans.len() { assert a.spans[i]==b.spans[i] }
+}
+priv fn shared_fixture_test() fails { Error } {
+    let a=Geometry3D {}
+    let b=Geometry3D {}
+    let ordinary=shared_fixture_mesh(9,0.0)
+    let id0=a.add(ordinary.clone())
+    let id1=b.add(ordinary.clone())
+    assert id0.index==0u32 && id1.index==0u32
+    let mark=b.mark()
+    let prefix=b.clone()
+    let m=shared_fixture_mesh(9,0.4)
+    let x=a.add(m.clone())
+    let y=b.add_shared_topology(m.clone(),id1)
+    assert x.index==1u32 && y.index==1u32
+    assert a.spans[6]==ordinary.indices.len().to_u32() && b.spans[6]==0u32
+    let close=shared_fixture_mesh(9,0.6)
+    let xa=a.shutter_mesh(m.clone(),close.positions.view_of(),close.normals.view_of())?
+    let xb=b.shutter_mesh_shared_topology(m.clone(),close.positions.view_of(),close.normals.view_of(),y)?
+    assert xa.index==2u32 && xb.index==2u32
+    let xa2=a.shutter_mesh(ordinary.clone(),m.positions.view_of(),[])?
+    let xb2=b.shutter_mesh_shared_topology(ordinary.clone(),m.positions.view_of(),[],xb)?
+    assert xa2.index==3u32 && xb2.index==3u32
+    shared_fixture_assert_logical(a,b)
+    assert b.indices.len()==ordinary.indices.len() && a.indices.len()==4*b.indices.len()
+    assert b.generation==0u64 && a.generation==0u64
+    // Exact validation must precede all changes to the bank.
+    let before=b.clone()
+    let bad=m.clone()
+    bad.indices[1]=bad.indices[2]
+    assert b.add_shared_topology(bad.clone(),id1).index==MESH_INVALID_ID
+    assert b.add_shared_topology(shared_fixture_mesh(8,0.0),id1).index==MESH_INVALID_ID
+    assert b.add_shared_topology(m.clone(),MeshId { index:0xFFFF_FFFFu32 }).index==MESH_INVALID_ID
+    let malformed=m.clone()
+    malformed.positions[0].x=std.f32.NAN
+    assert b.add_shared_topology(move malformed,id1).index==MESH_INVALID_ID
+    let rejected_top=try {
+        let _=b.shutter_mesh_shared_topology(bad.clone(),close.positions.view_of(),[],id1)?
+        false
+    } catch { Error {kind:ErrorKind.Verify,..} => true,other=>fail other }
+    let rejected_close=try {
+        let _=b.shutter_mesh_shared_topology(m.clone(),[v3(0.0,0.0,0.0)],[],id1)?
+        false
+    } catch { Error {kind:ErrorKind.Verify,..} => true,other=>fail other }
+    assert rejected_top && rejected_close
+    shared_fixture_assert_same(before,b)
+    // Decline malformed source index ranges, vertex ranges or groom/paint source.
+    let forged=b.clone()
+    forged.spans[2]=0xFFFF_FFFFu32
+    let snapshot=forged.clone()
+    assert forged.add_shared_topology(m.clone(),id1).index==MESH_INVALID_ID
+    for i in 0..snapshot.spans.len() { assert forged.spans[i]==snapshot.spans[i] }
+    forged.spans[2]=0u32
+    forged.spans[0]=0xFFFF_FFFFu32
+    assert forged.add_shared_topology(m.clone(),id1).index==MESH_INVALID_ID
+    forged.spans[0]=0u32
+    forged.spans[1]=forged.spans[1]|SPAN_GROOM
+    assert forged.add_shared_topology(m.clone(),id1).index==MESH_INVALID_ID
+    forged.spans[1]=ordinary.positions.len().to_u32()|SPAN_PAINT
+    assert forged.add_shared_topology(m.clone(),id1).index==MESH_INVALID_ID
+    assert b.rewind(mark) && b.generation==1u64
+    shared_fixture_assert_logical(prefix,b)
+    assert b.add_shared_topology(m.clone(),xb).index==MESH_INVALID_ID
+    assert b.add_shared_topology(m.clone(),id1).index==1u32
+    assert b.indices.len()==ordinary.indices.len()
+    // Standard add remains independent even after creating shared meshes.
+    let fresh=b.add(m.clone())
+    let offset=b.spans[fresh.index.to_u64()*4+2].to_u64()
+    assert offset==ordinary.indices.len()
+    let first=b.indices[0]
+    b.indices[offset]=1u32
+    assert b.indices[0]==first
+}
+test "bloodshot.3d: explicit shared topology keeps complete geometry and rejects stale or unsafe sources" {
+    shared_fixture_test()?
+}
+

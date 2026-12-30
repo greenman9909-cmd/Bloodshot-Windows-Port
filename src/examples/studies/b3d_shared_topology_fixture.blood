@@ -1,0 +1,50 @@
+// Original synthetic scene for strict baseline-vs-opt-in topology parity.
+// Toggle B3D_SHARED_TOPOLOGY=1 on the same candidate executable.
+namespace bloodshot.b3d_shared_topology_fixture
+priv fn v(x:f32,y:f32,z:f32) -> bloodshot.V3 { bloodshot.v3(x,y,z) }
+pub struct Fixture { priv anchor:bloodshot.MeshId,priv bent:bloodshot.MeshId,priv shutter:bloodshot.MeshId,priv checker:bloodshot.Map3D }
+impl bloodshot.Painter for Fixture {
+    fn draw(r:Fixture,sample:bloodshot.Sample,mut stage:bloodshot.Stage,mut view:ui.View<bloodshot.PreviewMsg>) {
+        view.stack("shared",ui.Box { w:ui.Sizing.Fill,h:ui.Sizing.Fill }) { mut _v =>
+            let cam=bloodshot.Camera3D { eye:v(0.0,0.0,5.0),target:v(0.0,0.0,0.0),fov_y_deg:40.0,focus_distance:5.0 }
+            stage.scene3d.begin_shutter(cam,cam,bloodshot.Trace3D { spp:16u32,bounces:2u32,denoise_passes:0u32,environment:v(0.2,0.2,0.2),sample_key:.Some(7u64),firefly_limit:0.0 })
+            stage.scene3d.directional(r.anchor,v(0.3,-0.5,-1.0).unit(),0.3,v(3.0,3.0,3.0))
+            stage.scene3d.instance(r.anchor,bloodshot.Transform3D.at(v(0.0,0.0,-0.8)).scaled(6.0,4.0,1.0),bloodshot.Material3D { albedo:v(0.2,0.2,0.2),roughness:0.8 })
+            stage.scene3d.instance(r.anchor,bloodshot.Transform3D.at(v(-1.15,0.0,0.1)),bloodshot.Material3D { albedo:v(0.8,0.14,0.05),roughness:0.35 })
+            stage.scene3d.instance(r.bent,bloodshot.Transform3D.at(v(0.0,0.0,0.15)),bloodshot.Material3D { albedo:v(0.1,0.65,0.25),roughness:0.7 })
+            let pose=bloodshot.Transform3D.at(v(1.15,0.0,0.2))
+            stage.scene3d.moving_instance(r.shutter,pose,pose,bloodshot.Material3D { albedo:v(0.12,0.22,0.85),alpha_map:r.checker,alpha_cutoff:0.5,roughness:0.5 })
+        }
+    }
+}
+priv fn film() -> bloodshot.Scene<Fixture> needs { std.sys.Env } fails { bloodshot.Error } {
+    let use_shared=(std.sys.Env.var("B3D_SHARED_TOPOLOGY") ?? "0")=="1"
+    let g=bloodshot.Geometry3D {}
+    let anchor=g.add(bloodshot.Mesh3D.panel())
+    let m=bloodshot.Mesh3D.panel()
+    m.positions[0].z=0.25
+    let bent=if use_shared { g.add_shared_topology(m.clone(),anchor) } else { g.add(m.clone()) }
+    let open=bloodshot.Mesh3D.panel()
+    let close=bloodshot.Mesh3D.panel()
+    close.positions[0].y+=0.25
+    close.positions[1].y+=0.15
+    close.positions[2].z+=0.35
+    let shutter=if use_shared {
+        g.shutter_mesh_shared_topology(open.clone(),close.positions.view_of(),[],anchor)?
+    } else {
+        g.shutter_mesh(open.clone(),close.positions.view_of(),[])?
+    }
+    assert anchor.index==0u32 && bent.index==1u32 && shutter.index==2u32
+    assert g.indices.len()==(if use_shared { 6u64 } else { 18u64 })
+    let checker=g.image(2u32,2u32,[255u8,255u8,255u8,255u8,0u8,0u8,0u8,255u8,0u8,0u8,0u8,255u8,255u8,255u8,255u8,255u8])?
+    let seq=bloodshot.Seq.new()
+    let _=seq.beat("Opt-in exact shared topology")
+    seq.seek(bloodshot.ms(1000))
+    bloodshot.Scene<Fixture> { title:"Shared immutable topology parity",duration_ns:bloodshot.ms(1000),rig:Fixture {anchor,bent,shutter,checker},geometry:move g,spec:bloodshot.CanvasSpec {fps:bloodshot.Fps(24u32),..bloodshot.CanvasSpec.hd1080p60()},tl:seq.compile_timeline()?,audio:[] }
+}
+pub fn main()->u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(film()?) } catch { e => { std.sys.Stdio.eprintln("Fixture: ${e.detail}");1u8 } }
+    }
+}
+

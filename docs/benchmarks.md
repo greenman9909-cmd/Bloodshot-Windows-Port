@@ -35,6 +35,10 @@ GPU vs GPU, same eye take (frames 4–7), 640 × 360, 24 spp. Both binaries repo
 
 In a **separate pipeline wrapper**, grade + encode + metadata took 12.343 → 6.495 s for 24 actual frames. Complete guarded finish took 16.093 → 10.649 s, with identical decoded video pixels. The wrapper and its scene kit are **not included**; these are not renderer timings or a feature of this checkout. Only the validated engine changes in `source-lock.json` are shipped here.
 
+## Opt-in shared topology (shipped)
+
+The original `src/examples/studies/b3d_shared_topology_fixture.blood` uses one ordinary panel, a bent independent mesh and a shutter mesh. Toggle `B3D_SHARED_TOPOLOGY=1` on the same candidate executable to select exact shared immutable index storage. At two frames (0 and 12), 320 x 180, 16 spp, all eight raw PNGs (CPU and RTX, independent and shared modes) were byte-identical. Stored local indices: 18 vs 6 words. This is not a total VRAM or renderer-speed measurement. The combined source revision passed 16/16 selected native tests, plus separate CPU/RTX rigid-motion parity.
+
 ## Reproduce and report
 
 1. [Materialize the pinned checkout and build the public scene](windows.md). Keep source revisions and settings fixed.

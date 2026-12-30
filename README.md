@@ -27,11 +27,13 @@ These are matched native renders, not concept art. In the first pair only **two 
 
 ![Matched native RTX renders: previous and optimized topology loader](docs/images/topology-native-comparison.png)
 
-The original rendered PNG pairs in these three scenes are byte-identical. On the four-frame eye take, the experimental loader reduced stored index words by 83.1%, native scene loading by 19.0% and peak working set by 35.5 MiB. This private-kit-derived loader is not included in the public engine; a standalone public API is being tested. Rendered comparison credits: Hyperreal 3D by Final Phase; idea after a hand transition film by ryles.aep. Photo textures: [Poly Haven](https://polyhaven.com) (CC0). See [image provenance](NOTICES.md).
+The original rendered PNG pairs in these three scenes are byte-identical. On the four-frame eye take, the experimental loader reduced stored index words by 83.1%, native scene loading by 19.0% and peak working set by 35.5 MiB. This private-kit-derived loader is not included in the public engine; the separate public topology API below is now included. Rendered comparison credits: Hyperreal 3D by Final Phase; idea after a hand transition film by ryles.aep. Photo textures: [Poly Haven](https://polyhaven.com) (CC0). See [image provenance](NOTICES.md).
 
 ![Original synthetic RTX motion comparison: left affine pinches the blur, right rigid TRS preserves curvature](docs/images/rigid-motion-rtx.png)
 
 **New in the engine:** opt-in `Rig.expose_with_motion(..., ShutterMotion.RigidTrs)` preserves the curved rotational shutter path. The default `Rig.expose` remains affine-compatible. Matched 64x64, 128-spp CPU and RTX grayscale output was byte-identical per mode; 4/4 new VM and native tests and 13/13 legacy native tests passed. This is a rigid-shutter fixture, not full character IK.
+
+**New in the engine:** opt-in `Geometry3D.add_shared_topology` and `Geometry3D.shutter_mesh_shared_topology` reuse exactly equal immutable ordered index words while preserving independent geometry and mesh IDs. In an original synthetic scene the stored index words fell from 18 to 6 (two-thirds fewer); all eight raw CPU/RTX PNGs were byte-identical across old and new storage modes. The combined rigid-motion and topology revision passed 16/16 selected native tests. Existing `add` and `shutter_mesh` retain independent index storage. This measures index storage, not total VRAM or render speed.
 
 ## What changed
 
@@ -56,7 +58,7 @@ Not a Blender comparison, a Linux-versus-Windows speedup, or a real-time frame-r
 
 ## What's in this repository?
 
-The 23 edited engine/test files live under [src](src/). The [upstream](https://github.com/anomalyco/bloodshot/tree/dec5773b290b42b55f097c703e7cc4fdd0b55b7e) submodule pins the unmodified public source. The [materializer](tools/materialize.py) joins the two and verifies the **entire engine Git tree**, not just the changed files, against the tested candidate before adding the two public fixtures. The result is a buildable source checkout, not a Windows binary installer. Blood 0.0.23 is pinned; Windows x64 support was already experimental upstream. This fork extends the rendering paths, not the Blood language itself.
+The 26 edited engine/test files live under [src](src/). The [upstream](https://github.com/anomalyco/bloodshot/tree/dec5773b290b42b55f097c703e7cc4fdd0b55b7e) submodule pins the unmodified public source. The [materializer](tools/materialize.py) joins the two and verifies the **entire engine Git tree**, not just the changed files, against the tested candidate before adding the two public fixtures. The result is a buildable source checkout, not a Windows binary installer. Blood 0.0.23 is pinned; Windows x64 support was already experimental upstream. This fork extends the rendering paths, not the Blood language itself.
 
 No third-party film kit, private scenes, benchmark footage, camera takes, SDK binaries or artist texture packs are bundled. The public fixtures can be built without them.
 

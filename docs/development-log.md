@@ -14,6 +14,8 @@ This is a record of experiments, not a feature checklist for the current release
 | RTX ray query | Physical adapter advertises required Vulkan acceleration and ray-query features; isolated native executable and shader compiled | Hardware dispatch on RTX 5070: initial 312/24,636 strict numeric mismatches; exact division and sqrt and fast-corrected variant both 24,636/24,636 exact, zero missing/invalid candidates. Bounded separate microfixture; no production integration or speed claim. |
 | Import interoperability | Original skinned GLB fixture, three sampled poses; 4/4 CPU VM static-import tests and 22 unsupported-input rejection controls | Evaluated GLB frames only; full native skinned rig import and .blend conversion not yet delivered |
 
+| Public opt-in shared topology API | Synthetic original fixture: 18 to 6 stored index words, eight exact CPU/RTX PNGs; combined 16/16 native tests and rigid-motion visual parity | Shipped; scope is immutable ordered mesh indices, not physical VRAM or whole-render speed. |
+
 ### Tests that did not earn promotion
 
 - Larger eight-frame batches: about 2% shorter in one matched test, higher peak GPU memory. Default stays at four.
