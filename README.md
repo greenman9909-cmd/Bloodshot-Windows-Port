@@ -60,6 +60,10 @@ Same Windows laptop, CPU path trace versus warmed NVIDIA RTX 5070 Laptop GPU pat
 
 Not a Blender comparison, a Linux-versus-Windows speedup, or a real-time frame-rate claim. A cold Earth test was **slower and noisier** on GPU. The [full notes](docs/benchmarks.md) separate shader startup, warm execution, image differences and video finishing.
 
+## Original Bloodshot agent skill
+
+The [original upstream Bloodshot skill](skills/bloodshot/SKILL.md), reference guides and examples are included unchanged at the engine-compatible upstream pin. Use [the Windows integration guide](skills/README.md) to author and verify films with an agent such as Claude Code.
+
 ## What's in this repository?
 
 The 30 edited engine/test files live under [src](src/). The [upstream](https://github.com/anomalyco/bloodshot/tree/dec5773b290b42b55f097c703e7cc4fdd0b55b7e) submodule pins the unmodified public source. The [materializer](tools/materialize.py) joins the two and verifies the **entire engine Git tree**, not just the changed files, against the tested candidate before adding the two public fixtures. The result is a buildable source checkout, not a Windows binary installer. Blood 0.0.23 is pinned; Windows x64 support was already experimental upstream. This fork extends the rendering paths, not the Blood language itself.

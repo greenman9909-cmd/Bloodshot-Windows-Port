@@ -1,0 +1,122 @@
+{
+  "upstream": "https://github.com/anomalyco/bloodshot",
+  "commit": "dec5773b290b42b55f097c703e7cc4fdd0b55b7e",
+  "path": "skills/bloodshot",
+  "files": {
+    "SKILL.md": {
+      "sha256": "9c098e20109da78a6619409bbb444f044dff2973908753b262db9054025b84ff",
+      "git_blob": "068f062478cc96f6f0857e9c5e324bf4e35d3328",
+      "mode": "100644"
+    },
+    "examples/celadon.blood": {
+      "sha256": "2fb67083589b1f540cb53c0cbd457850d5aca92873252518ca024e176f4489f8",
+      "git_blob": "2dc69c3672cc266f898c21492190897245cb8ef6",
+      "mode": "100644"
+    },
+    "examples/copper_relay.blood": {
+      "sha256": "8c64eb8bd2344c968e3c2c2249aee5f4b3104746bf311254f38c2850aa055586",
+      "git_blob": "6ebd8b34ef12887a5275a078a06a691a9879f4bd",
+      "mode": "100644"
+    },
+    "examples/fur_detail.blood": {
+      "sha256": "0f4db35ee22c1775f1fb343361c03c10f70911e2eb59a76204c5600c68fc7e71",
+      "git_blob": "6a2b9d5204eb45e6fa8ffee627ac0e3b71c15c69",
+      "mode": "100644"
+    },
+    "references/acting.md": {
+      "sha256": "b5410d0e83f0cd5da961cd40e00635c5b7737d72419db4ddb38dab56ffa14f8d",
+      "git_blob": "781e0d0dde5c73cfb74093dedb833a9e49062abe",
+      "mode": "100644"
+    },
+    "references/camera.md": {
+      "sha256": "aafd54391f7c748e51aebeebef527ab7151e035a3e2435311eb59b38a7ecb131",
+      "git_blob": "6860ecd8cc0f7c06d1cb7c076addb6a21df47c09",
+      "mode": "100644"
+    },
+    "references/direction.md": {
+      "sha256": "9b0f9aa86926e479e8de699c5d4551da09fc8e3fb6b1aabd7c985a74d02180e2",
+      "git_blob": "4ce89e761fdc668e8f5abc5d9249778787d11709",
+      "mode": "100644"
+    },
+    "references/engine.md": {
+      "sha256": "8bbbfaa0107c444153fb22afc7889934a89a2d11282688ad1c954b9a5da601f7",
+      "git_blob": "34f4a2c291d0af866cebca660a29ddfcbc0a9183",
+      "mode": "100644"
+    },
+    "references/first-film.md": {
+      "sha256": "457665996db65f1dc955224e9a6ad72f1d216fb4af109ee850a2f650b740a635",
+      "git_blob": "111d8f5730be7c835382b7878f349f0623433882",
+      "mode": "100644"
+    },
+    "references/footage.md": {
+      "sha256": "bc3a2c4887c9b5d39361ee37dc2752836101d310b0153a9810e9a5a09ec2e11f",
+      "git_blob": "ec95f2285a1614c585a26d3625c4636822e00fbb",
+      "mode": "100644"
+    },
+    "references/geometry.md": {
+      "sha256": "274b62ff461bb994e952a0c343950520dcef705e9a06e39e2f0da8128fbee7d9",
+      "git_blob": "ffcf99de100e3c08ee7f64f87c198f7cf2b5c7b9",
+      "mode": "100644"
+    },
+    "references/grade.md": {
+      "sha256": "80c95688baecac24836e841d862b9c58b2ce708997b1726f91dd9332198538d6",
+      "git_blob": "4ed388db413021c9081904ad279747c0613d9569",
+      "mode": "100644"
+    },
+    "references/graphics.md": {
+      "sha256": "9b790c98b2a54040c542b46496aad49a95bae896254434f607ba77c7dfe70cd1",
+      "git_blob": "e617a26255861a4a5d5596595740dce1d57926a4",
+      "mode": "100644"
+    },
+    "references/iteration.md": {
+      "sha256": "dd4243063d14d1534535751745ef1f2a54e660522fefb906ca283273bf47edec",
+      "git_blob": "74e88120307963a9bdb82d849b29845789121e07",
+      "mode": "100644"
+    },
+    "references/lighting.md": {
+      "sha256": "6c711948f8bfb653c6c8a7d6b3c55bd7fa5a57eba851825c4fd129153a66ac75",
+      "git_blob": "d00ca1234c01c2c723be29eb18a04cd7e90f0be3",
+      "mode": "100644"
+    },
+    "references/liquid.md": {
+      "sha256": "423c31df6142a281735292c9de42d53a4b57661b288ad011ad9a3fe4914982e3",
+      "git_blob": "b097e94287bba3ecaeb16c6e07e4d74823f0dd49",
+      "mode": "100644"
+    },
+    "references/materials.md": {
+      "sha256": "38957b7ba7ce56aa389651c77327e2959edf463995090abf5446a147d9ca30ad",
+      "git_blob": "6bfa30c5aed3ec336fb9e4435566af3ecfc39b23",
+      "mode": "100644"
+    },
+    "references/qa.md": {
+      "sha256": "1b4363ebfa3d88f9c135414ad0ac7c5a1c41f7442b75b6f0f4a6995ee6de59e1",
+      "git_blob": "a1e20fed96a35bc92ec5d0ea650fa3730a3a7f5d",
+      "mode": "100644"
+    },
+    "references/rendering.md": {
+      "sha256": "c4aa36babcacf9e9c1968470dc92b59ac9f19762bd4a9f450ed352d852d07030",
+      "git_blob": "f02a12c7284d1418606a5916df512eae7aba16a5",
+      "mode": "100644"
+    },
+    "references/simulation.md": {
+      "sha256": "8d515c839ee4e83c7ccf2908f08b323209b6f09cca4fb8840fadcd92f08a4d3b",
+      "git_blob": "a58ad33af63dae0d4587b2e002ffe3ebd8a92ba3",
+      "mode": "100644"
+    },
+    "references/sound.md": {
+      "sha256": "de9b60b33b17e4ff7faa15bf8d4fcc8829767a6e1b8645cf4bdeb73eda24688b",
+      "git_blob": "12658948662204e5f76e7eeec37bce22f931a426",
+      "mode": "100644"
+    },
+    "references/type-effects.md": {
+      "sha256": "b98598974f24b09be1a78b421a9bd48ebaf299247f00eefbecfa6169b096ba10",
+      "git_blob": "ce9869ab02f7b51f7e8b3a617215c8ebc0c2de28",
+      "mode": "100644"
+    },
+    "scripts/shot": {
+      "sha256": "d710070d4d78f89e21c76f227eb2b700868630d7ae217b7eb179a4cabaf64310",
+      "git_blob": "049b6fc3f52e275f623c1477d07d616ce803dc88",
+      "mode": "100755"
+    }
+  }
+}
