@@ -1,5 +1,9 @@
 # Changelog
 
+## Curved thin optical surface regression
+
+- Added an original asset-free native test for open curved thin transmission, stripe alignment, energy conservation, and seed repeatability. CPU and RTX passed 3/3 tests each; nine actual Vulkan traces. No engine implementation or default changes.
+
 ## Stationary rigid contact
 
 - Added opt-in `ContactMesh.bind` and `ContactMesh.expose` for one authored stationary surface vertex, using existing rigid shutter interpolation. Rejects inconsistent endpoints, stale geometry binding, changing scale, and out-of-scope motion; flat PBR only.

@@ -18,6 +18,9 @@ This is a record of experiments, not a feature checklist for the current release
 
 | Stationary rigid contact | Original off-origin triangle, native CPU and RTX 96x96/128 spp exact grayscale per mode; drift-band brightness 0.44596714 to 0, contact retained | Shipped opt-in; combined 21/21 tests. Single stationary vertex/flat PBR, not general IK or speed claim. |
 
+| Matched eye atlas traffic, 24 frames 640x360/48 spp | 3,849,952,512 to 962,500,224 bytes (75% less); 107.379 to 105.226 s wall, all 24 raw frames and final MP4 byte-identical | One sequential matched sample; no VRAM/universal speed claim; scene/takes not bundled. |
+| Original curved thin optical surface | CPU and RTX 3/3 native tests; on RTX 99.06% lower measured interior residual versus legacy alpha, zero stripe-edge shift, edge ratio 0.9795108 | Shipped original regression test only; existing renderer/defaults unchanged. No private scene or photorealism claim. |
+
 ### Tests that did not earn promotion
 
 - Larger eight-frame batches: about 2% shorter in one matched test, higher peak GPU memory. Default stays at four.

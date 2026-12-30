@@ -1,0 +1,213 @@
+/// ORIGINAL asset-free, open curved thin-cornea transport fixture.
+/// Independent of the actual eye scene. No external images, textures or models.
+namespace bloodshot
+
+priv fn ctv(x:f32,y:f32,z:f32)->V3 { v3(x,y,z) }
+priv const CTR:f32=0.75
+priv const CTA:f32=0.505
+priv const CTN:u64=64u64
+priv const CTROWS:u64=24u64
+
+priv fn ct_cap()->Mesh3D {
+    let m=Mesh3D {}
+    let rim=std.f32.sqrt(CTR*CTR-CTA*CTA)
+    m.vertex(ctv(0.0,0.0,CTR-rim),ctv(0.0,0.0,1.0),0.5,0.5)
+    for k in 1u64..(CTROWS+1) {
+        let r=CTA*k.to_f32()/CTROWS.to_f32()
+        let z=std.f32.sqrt(CTR*CTR-r*r)
+        for j in 0u64..CTN {
+            let a=std.f32.TAU*j.to_f32()/CTN.to_f32()
+            let x=r*std.f32.cos(a);let y=r*std.f32.sin(a)
+            m.vertex(ctv(x,y,z-rim),ctv(x/CTR,y/CTR,z/CTR),0.5+x/(2.0*CTA),0.5+y/(2.0*CTA))
+        }
+    }
+    for j in 0u64..CTN {m.triangle(0u64,1u64+j,1u64+(j+1)%CTN)}
+    for k in 0u64..(CTROWS-1) {
+        for j in 0u64..CTN {
+            let a=1+k*CTN+j
+            let b=1+(k+1)*CTN+j
+            let c=1+(k+1)*CTN+(j+1)%CTN
+            let d=1+k*CTN+(j+1)%CTN
+            m.triangle(a,b,c);m.triangle(a,c,d)
+        }
+    }
+    m
+}
+priv fn ct_stripe()->Mesh3D {
+    let m=Mesh3D {}
+    let n=ctv(0.0,0.0,1.0)
+    m.vertex(ctv(-0.09,-0.83,0.0),n,0.0,0.0)
+    m.vertex(ctv(0.09,-0.83,0.0),n,1.0,0.0)
+    m.vertex(ctv(0.09,0.83,0.0),n,1.0,1.0)
+    m.vertex(ctv(-0.09,0.83,0.0),n,0.0,1.0)
+    m.triangle(0u64,1u64,2u64);m.triangle(0u64,2u64,3u64)
+    m
+}
+priv fn ct_fresnel(c:f32)->f32 {
+    let n=1.33
+    let transmitted=std.f32.sqrt(1.0-(1.0-c*c)/(n*n))
+    let rs=(c-n*transmitted)/(c+n*transmitted)
+    let rp=(n*c-transmitted)/(n*c+transmitted)
+    0.5*(rs*rs+rp*rp)
+}
+priv fn ct_slab_r(c:f32)->f32 {
+    let f=0.5*ct_fresnel(c)
+    2.0*f/(1.0+f)
+}
+/// Independent geometric and Fresnel contract, no renderer/backend assumption.
+test "curved thin cornea: exact original open disk and normal energy budget" {
+    let m=ct_cap()
+    assert m.positions.len()==1537u64
+    assert m.indices.len()==9024u64
+    let c=ct_fresnel(1.0)
+    assert std.f32.abs(c-0.0200593)<0.00001
+    assert std.f32.abs(ct_slab_r(1.0)-0.0198601)<0.00001
+    assert std.f32.abs(ct_slab_r(0.6080876)-ct_fresnel(0.6080876))<0.0008
+    for i in 0u64..m.positions.len() {
+        let p=m.positions[i];let n=m.normals[i]
+        assert std.f32.is_finite(p.x) && std.f32.is_finite(p.y) && std.f32.is_finite(p.z)
+        assert std.f32.abs(n.length()-1.0)<0.0002
+        assert p.z>= -0.000001 && p.z<0.196
+        if i>=1u64+(CTROWS-1)*CTN {assert std.f32.abs(p.z)<0.000001}
+    }
+    for i in 0u64..(m.indices.len()/3u64) {
+        let a=m.indices[i*3u64].to_u64()
+        let b=m.indices[i*3u64+1u64].to_u64()
+        let c=m.indices[i*3u64+2u64].to_u64()
+        assert a<m.positions.len() && b<m.positions.len() && c<m.positions.len()
+        let ng=m.positions[b].sub(m.positions[a]).cross(m.positions[c].sub(m.positions[a]))
+        assert ng.length()>0.000001 && ng.dot(m.normals[a])>0.0
+    }
+}
+
+/// Matched scene: transport=0 no cap, 1 exact legacy alpha approximation,
+/// 2 scaled thin slab with deterministic branching requested. field=0 stripe
+/// transmission, 1 black target/white environment reflection, 2 white furnace.
+@derive(Copy)
+priv struct CtResult { stripe:[f32;5], center:f32, residual:f32, edge_x:[u32;4], edge_gradient:[f32;4] }
+priv fn ct_avg(frame:[f32],x:u64,y:u64)->f32 {
+    let v=0.0f32
+    for j in 0u64..3u64 {
+        for i in 0u64..3u64 {v+=frame[4u64*((y+j-1u64)*64u64+x+i-1u64)+1u64]}
+    }
+    v/9.0
+}
+/// Vertical 3-pixel average, intentionally not horizontally blurred.
+priv fn ct_vertical(frame:[f32],x:u64)->f32 {
+    (frame[4u64*(31u64*64u64+x)+1u64]+frame[4u64*(32u64*64u64+x)+1u64]+frame[4u64*(33u64*64u64+x)+1u64])/3.0
+}
+priv fn ct_render(transport:u32,field:u32,seed:u64)->CtResult needs {Host} fails {Error} {
+    let g=Geometry3D {}
+    let cap=g.add(ct_cap())
+    let stripe=g.add(ct_stripe())
+    let a:[u8;16]=[17u8,17u8,17u8,255u8,17u8,17u8,17u8,255u8,17u8,17u8,17u8,255u8,17u8,17u8,17u8,255u8]
+    let alpha=g.image(2u32,2u32,a)?
+    let s=Scene3D {}
+    let env=if field==0u32 {ctv(0.0,0.0,0.0)}else{ctv(1.0,1.0,1.0)}
+    s.begin(Camera3D {eye:ctv(0.0,0.0,2.8),target:ctv(0.0,0.0,0.0),focus_distance:2.8,fov_y_deg:29.8628},
+        Trace3D {sample_key:.Some(seed),spp:64u32,bounces:4u32,firefly_limit:0.0,
+            denoise_passes:0u32,split_glass:transport==2u32,environment:env})
+    for j in 0u64..9u64 {
+        let q=if field==1u32 {0.0f32} else if field==2u32 {1.0f32}
+              else if j%2u64==0u64 {0.65f32}else{0.12f32}
+        let x=(j.to_f32()-4.0)*0.18
+        s.instance(stripe,Transform3D.at(ctv(x,0.0,-0.25)),
+            Material3D {albedo:ctv(0.0,0.0,0.0),emission:ctv(q,q,q),roughness:1.0,base_ior:1.0})
+    }
+    if transport==1u32 {
+        s.instance(cap,Transform3D {},Material3D {albedo:ctv(0.001,0.001,0.001),
+            roughness:0.032,clearcoat:0.8,coat_roughness:0.035,base_ior:1.46,alpha_map:alpha})
+    } else if transport==2u32 {
+        s.instance(cap,Transform3D {},Material3D {albedo:ctv(1.0,1.0,1.0),roughness:0.015,
+            ior:1.33,transmission:1.0,thin_thickness:0.004,specular_weight:0.5,
+            transparent_shadows:true})
+    }
+    let frame=trace_size(g,s,64u32,64u32)?
+    assert frame.len()==16384u64
+    let centers:[u64;5]=[17u64,24u64,32u64,39u64,46u64]
+    let means:[f32;5]=[ct_avg(frame,17u64,32u64),ct_avg(frame,24u64,32u64),
+        ct_avg(frame,32u64,32u64),ct_avg(frame,39u64,32u64),ct_avg(frame,46u64,32u64)]
+    let residual=0.0f32
+    for i in 0u64..5u64 {
+        for dy in 0u64..3u64 {
+            for dx in 0u64..3u64 {
+                let x=centers[i]+dx-1u64;let y=32u64+dy-1u64
+                let v=frame[4u64*(y*64u64+x)+1u64]
+                assert std.f32.is_finite(v) && v>=0.0
+                residual+=std.f32.abs(v-means[i])
+            }
+        }
+    }
+    // Actual cross-stripe edge locations, not just the centers. These four
+    // windows are fixed by camera/target geometry, never selected by output.
+    let boundary:[u64;4]=[21u64,28u64,35u64,42u64]
+    let edge_x:[u32;4]=[0u32,0u32,0u32,0u32]
+    let edge_gradient:[f32;4]=[0.0f32,0.0f32,0.0f32,0.0f32]
+    for i in 0u64..4u64 {
+        let best=0.0f32
+        for j in 0u64..5u64 {
+            let x=boundary[i]+j-2u64
+            let d=ct_vertical(frame,x+1u64)-ct_vertical(frame,x)
+            if std.f32.abs(d)>best {
+                best=std.f32.abs(d);edge_x[i]=x.to_u32();edge_gradient[i]=d
+            }
+        }
+    }
+    CtResult {stripe:means,center:means[2],residual:residual/45.0,edge_x,edge_gradient}
+}
+test "curved thin cornea: actual stripe transmission alignment and seed variance" {
+    provide {Host,std.sys.SystemStdio} {
+        let base=ct_render(0u32,0u32,31u64)?
+        let legacy=ct_render(1u32,0u32,31u64)?
+        let thin=ct_render(2u32,0u32,31u64)?
+        let thin2=ct_render(2u32,0u32,47u64)?
+        let legacy2=ct_render(1u32,0u32,47u64)?
+        let delta=0.0f32;let olddelta=0.0f32
+        for i in 0u64..5u64 {
+            // Alternating high/dark stripe centers must not shift through the curved cap.
+            assert base.stripe[i]>0.05
+            let ratio=thin.stripe[i]/base.stripe[i]
+            assert ratio>0.94 && ratio<1.02
+            delta+=std.f32.abs(thin.stripe[i]-thin2.stripe[i])
+            olddelta+=std.f32.abs(legacy.stripe[i]-legacy2.stripe[i])
+        }
+        let max_shift=0u32;let min_edge_ratio=1.0f32
+        for i in 0u64..4u64 {
+            let a=base.edge_x[i];let b=thin.edge_x[i]
+            let d=if a>b {a-b}else{b-a}
+            let e0=base.edge_gradient[i];let e1=thin.edge_gradient[i]
+            assert std.f32.abs(e0)>0.20 && e0*e1>0.0
+            let ratio=std.f32.abs(e1)/std.f32.abs(e0)
+            assert d<=1u32 && ratio>=0.88
+            if d>max_shift {max_shift=d}
+            if ratio<min_edge_ratio {min_edge_ratio=ratio}
+        }
+        let noise=0.5*(thin.residual+thin2.residual)
+        let oldnoise=0.5*(legacy.residual+legacy2.residual)
+        let tc=thin.center/base.center;let lc=legacy.center/base.center
+        std.sys.Stdio.eprintln("curved transmission: center=$tc legacy=$lc noise=$noise legacy_noise=$oldnoise seed_delta=$delta legacy_delta=$olddelta max_shift=$max_shift min_edge_ratio=$min_edge_ratio")
+        assert tc>0.955 && tc<1.015
+        // Do not mistake spatial denoising for variance improvement: passes=0 in every scene.
+        assert noise<oldnoise*0.85+0.003 && delta<olddelta*0.85+0.008
+        // Absolute interior repeatability bounds, not a proof of WGPU route
+        // or exact deterministic branch semantics. Actual backend receipt required.
+        assert noise<0.005 && delta<0.012
+    }
+}
+test "curved thin cornea: actual Fresnel reflection and white-furnace energy" {
+    provide {Host,std.sys.SystemStdio} {
+        let black=ct_render(0u32,1u32,59u64)?
+        let refl=ct_render(2u32,1u32,59u64)?
+        let white=ct_render(0u32,2u32,59u64)?
+        let furnace=ct_render(2u32,2u32,59u64)?
+        let r=refl.center/white.center
+        let e=furnace.center/white.center
+        let bc=black.center
+        std.sys.Stdio.eprintln("curved reflection: no_cap=$bc relative_fresnel=$r furnace=$e")
+        assert bc<0.003 && white.center>0.8
+        // This rejects unimplemented specular weight (roughly .039 normal reflection)
+        // and missing reflection. Backend-specific path must be independently verified.
+        assert r>0.012 && r<0.030
+        assert e>0.97 && e<1.03
+    }
+}

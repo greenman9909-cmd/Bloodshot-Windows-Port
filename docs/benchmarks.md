@@ -43,6 +43,20 @@ The original `src/examples/studies/b3d_shared_topology_fixture.blood` uses one o
 
 Original `src/host/tests/contact_pivot_visual_tests.blood` compares the same off-origin triangle, endpoint poses, and flat PBR material, 96x96 at 128 spp. The ordinary rigid interpolation drift-band brightness was 0.44596714; the rebased contact mode was 0, with contact-band brightness 0.34858358 on RTX. This is a pixel intensity measurement, not metres. CPU and RTX 5070 Vulkan produced byte-identical displayed grayscale data for each mode (baseline `f4f72adfe3c820ba4502a3d5b355d47d4b722f8d7c1c424c1cf6b04a31b0924e`, anchored `fecddb47ecfa31e19883c166f6d001695e562826807d3b614631bd09c7fc5c19`). Combined engine 21/21 selected native tests passed. Test invocation includes compilation, so no speedup is claimed. This API supports only one stationary surface vertex, immutable rigid mesh, flat PBR and bounded exposure. One CRLF in the test worktree normalizes to LF in the exact tested Git tree.
 
+## Curved thin optical surface regression (shipped test only)
+
+Original [native test](../src/host/tests/curved_thin_cornea_v2_tests.blood): procedural open spherical cap (1,537 vertices / 3,008 triangles), alternating emissive stripes, 64x64 pixels, 64 spp, four bounces, denoising disabled. No external assets. The comparison changes the actual material and enables deterministic split-glass request for the thin mode; the measured residual is a fixture-specific interior mean absolute deviation from local stripe means, not universal render variance or an eye-scene accuracy score.
+
+| Measure | CPU legacy | CPU thin | RTX legacy | RTX thin |
+|---|---:|---:|---:|---:|
+| Center transmission relative to no cap | 0.93402755 | 0.98013985 | 0.9305554 | 0.98013985 |
+| Mean interior residual | 0.010044392 | 0.00009937286 | 0.010578339 | 0.00009937452 |
+| Summed stripe center seed delta | 0.010485984 | 0.00000025331974 | 0.0146179795 | 0.00000024586916 |
+
+Both backends report relative Fresnel reflectance 0.019860258 and white-furnace energy 1.0; zero-pixel measured stripe-edge shift and minimum edge ratio 0.9795108 versus no-cap control. RTX residual reduction 99.06%. CPU 3/3 and RTX 3/3 tests passed with exit 0; the RTX 5070 Laptop GPU Vulkan path performed nine actual 64x64/64-spp traces. Timings include test compilation (~50.65 s CPU and 70.526 s RTX), so they are not render-speed comparisons. Source SHA256 `9e5265e338995ae0e2c4e463df5696f022ffed83fb4e2bd038327feb56b114e7`. Native engine tree `a73952378aea47e110b453287a5d73179f1104b7`. CPU log SHA256 `c8dcb7cad3320349171b45ffd1f10194df54630ff651ddf7fe3a8f72119abf0b`; RTX log SHA256 `794df0cf31892f42023bfb8fdaaa0b33119351b5ea768ee098028b2920d71bfd` (logs remain local). The fixture emits metrics, not saved images.
+
+Reproduce in the materialized engine using the documented Windows build environment: `scripts/bloodshot test --only curved_thin_cornea_v2_tests.blood --release --timeout 120 --show-output`, once on CPU and once with `BLOODSHOT_TRACE=wgpu`, `BLOODSHOT_GPU_INFO=1`, `BLOODSHOT_WGPU_BACKEND=vulkan`. Keep the actual adapter and result. Existing renderer implementation is unchanged; production material approval remains separate.
+
 ## Reproduce and report
 
 1. [Materialize the pinned checkout and build the public scene](windows.md). Keep source revisions and settings fixed.
