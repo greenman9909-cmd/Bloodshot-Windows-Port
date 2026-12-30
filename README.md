@@ -4,7 +4,7 @@
 
 A source fork of [Anomaly's Bloodshot](https://github.com/anomalyco/bloodshot) for people who want to **describe a scene in Blood, trace it on a Windows GPU, and check the result against the CPU**. Built for artists, developers, and AI-assisted scene authoring who need precise, repeatable control. The first release focuses on analytic sphere clouds, alpha coverage, procedural fog and keeping unchanged texture data on the GPU between frames.
 
-**[Build on Windows](docs/windows.md) · [Benchmark data](docs/benchmarks.md) · [Contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)**
+**[Engineering updates](docs/development-log.md) | [Build on Windows](docs/windows.md) · [Benchmark data](docs/benchmarks.md) · [Contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)**
 
 > **Early development.** Native NVIDIA tracing and reproducible CPU/GPU fixture checks work on the tested Windows laptop. A complete filmmaking suite or Blender replacement is a goal, not a feature claim.
 
@@ -55,4 +55,4 @@ No third-party film kit, private scenes, benchmark footage, camera takes, SDK bi
 
 Forks and pull requests are welcome. Engine code: [MIT](LICENSE), original copyright © 2026 Anomaly. See [notices](NOTICES.md) for third-party components and fork attribution. Independent project, not an official Anomaly or NVIDIA release.
 
-If these Windows rendering tools help your work, you can [support the maintainer on Ko-fi](https://ko-fi.com/maximilian54).
+The [standalone project mark](docs/brand/mark.svg) is available alongside the banner. If these Windows rendering tools help your work, you can [support the maintainer on Ko-fi](https://ko-fi.com/maximilian54).

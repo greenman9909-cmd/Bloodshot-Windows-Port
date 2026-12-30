@@ -1,0 +1,28 @@
+# Development journal
+
+This is a record of experiments, not a feature checklist for the current release. Only the files and revision in [source-lock.json](../source-lock.json) are delivered by the source materializer. The measurements below are from controlled development fixtures on one Intel Core i9-14900HX / RTX 5070 Laptop GPU Windows machine. Some development benchmark inputs are not redistributable and are not bundled. See the [benchmark protocol](benchmarks.md) and [public fixtures](../fixtures/).
+
+## 2026-12-30 — Hybrid processing and architecture
+
+| Experiment | Measured result | Status |
+|---|---|---|
+| CPU preparation ahead of GPU rendering, 18 frames 640 × 360, 24 spp | 89.426 → 77.258 s (13.6% shorter); 23.075 s real overlap, identical raw PNG, JPEG and silent MP4; resume verified | Separate pipeline candidate; wrapper not shipped |
+| Index-range interning, actual four-frame geometry input | 24.05 → 4.06 MB (83.1% lower); exact 45 mesh spans, all 12.2M vertex words; native parser fixture 17–29% faster | Isolated loader candidate; full renderer pending |
+| Static sphere hierarchy reuse, 24 exposures | 101.1 → 11.1 ms construction stage, exact node/primitive ordering | Prototype, small absolute time saved |
+| BVH construction, actual 122,596 triangles | 13–16.5% shorter median tree builds, exact node and primitive ordering | Isolated CPU candidate, not render-time gain |
+| Rigid transform interpolation, 1,025 native mathematical samples | At a 90° turn midpoint, radius 0.7071 → 1.0; strict mode rejects shear | Opt-in candidate, full scene visual test pending |
+| RTX ray query | Physical adapter advertises required Vulkan acceleration and ray-query features; isolated native executable and shader compiled | Hardware dispatch and performance pending |
+| Import interoperability | Original skinned GLB fixture, three sampled poses; 4/4 CPU VM static-import tests and 22 unsupported-input rejection controls | Evaluated GLB frames only; full native skinned rig import and .blend conversion not yet delivered |
+
+### Tests that did not earn promotion
+
+- Larger eight-frame batches: about 2% shorter in one matched test, higher peak GPU memory. Default stays at four.
+- Narrow eye shader: 37.7% smaller source and matching native GPU pixels, but about 0.55% warm wall-time gain.
+- Strip readback overlap: matching full-resolution images, about 2% slower for the measured eye sequence. Disabled by default.
+- Eye material/light changes: improved some local visual features but did not improve overall reference fidelity. Kept separate.
+
+### Next milestones
+
+Persistent native device/pipeline lifetime with explicit scene ownership, verified device-loss handling, incremental geometry and texture reuse, direct hardware ray-query feasibility, typed natural-motion controls, and a high-fidelity open-format asset bridge. New source will be published only after relevant integration and regression tests pass. No claim of Blender feature parity or production-ready long-form animation yet.
+
+Work is reproducible and contributions are welcome. [Report an issue](https://github.com/greenman9909-cmd/BLOOD-3D/issues/new/choose) or [discuss an experiment](https://github.com/greenman9909-cmd/BLOOD-3D/discussions).

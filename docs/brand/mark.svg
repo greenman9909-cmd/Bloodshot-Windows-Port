@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="t d">
+<title id="t">BLOOD-3D mark</title><desc id="d">A precise three-plane isometric red-pink rendering mark on a near-black rounded square.</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#101620"/><stop offset="1" stop-color="#281725"/></linearGradient><linearGradient id="red" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#ff907a"/><stop offset="1" stop-color="#cf315f"/></linearGradient></defs>
+<rect x="3" y="3" width="250" height="250" rx="45" fill="url(#bg)" stroke="#745063" stroke-width="2"/>
+<path d="M128 25 218 77v102l-90 52-90-52V77Z" fill="none" stroke="#996078" stroke-opacity=".6"/>
+<g stroke-linejoin="round"><path d="M128 99 211 147l-83 48-83-48Z" fill="#382135" stroke="#dd6b88" stroke-width="3"/><path d="M128 74 211 122l-83 48-83-48Z" fill="#522a42" stroke="#fb7296" stroke-width="2.5"/><path d="M128 43 211 91l-83 48-83-48Z" fill="url(#red)" stroke="#ffc2c6" stroke-width="2.5"/><path d="M128 65 173 91l-45 26-45-26Z" fill="#372237" stroke="#ffbac5" stroke-width="1.5"/><circle cx="128" cy="91" r="7" fill="#fff1ed"/><path d="M45 91v56m166-56v56m-83-8v56" stroke="#ff91a9" stroke-width="2.5" opacity=".8"/></g>
+<circle cx="218" cy="77" r="3.5" fill="#ff91a9"/><circle cx="38" cy="179" r="3.5" fill="#ff91a9"/>
+</svg>
