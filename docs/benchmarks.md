@@ -39,6 +39,10 @@ In a **separate pipeline wrapper**, grade + encode + metadata took 12.343 → 6.
 
 The original `src/examples/studies/b3d_shared_topology_fixture.blood` uses one ordinary panel, a bent independent mesh and a shutter mesh. Toggle `B3D_SHARED_TOPOLOGY=1` on the same candidate executable to select exact shared immutable index storage. At two frames (0 and 12), 320 x 180, 16 spp, all eight raw PNGs (CPU and RTX, independent and shared modes) were byte-identical. Stored local indices: 18 vs 6 words. This is not a total VRAM or renderer-speed measurement. The combined source revision passed 16/16 selected native tests, plus separate CPU/RTX rigid-motion parity.
 
+## Opt-in stationary rigid contact (shipped)
+
+Original `src/host/tests/contact_pivot_visual_tests.blood` compares the same off-origin triangle, endpoint poses, and flat PBR material, 96x96 at 128 spp. The ordinary rigid interpolation drift-band brightness was 0.44596714; the rebased contact mode was 0, with contact-band brightness 0.34858358 on RTX. This is a pixel intensity measurement, not metres. CPU and RTX 5070 Vulkan produced byte-identical displayed grayscale data for each mode (baseline `f4f72adfe3c820ba4502a3d5b355d47d4b722f8d7c1c424c1cf6b04a31b0924e`, anchored `fecddb47ecfa31e19883c166f6d001695e562826807d3b614631bd09c7fc5c19`). Combined engine 21/21 selected native tests passed. Test invocation includes compilation, so no speedup is claimed. This API supports only one stationary surface vertex, immutable rigid mesh, flat PBR and bounded exposure. One CRLF in the test worktree normalizes to LF in the exact tested Git tree.
+
 ## Reproduce and report
 
 1. [Materialize the pinned checkout and build the public scene](windows.md). Keep source revisions and settings fixed.

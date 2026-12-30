@@ -1,0 +1,65 @@
+/// Original single stationary surface vertex proof, same source geometry/endpoints/material.
+namespace bloodshot.shot
+
+priv fn cv_v(x:f32,y:f32,z:f32) -> bloodshot.V3 { bloodshot.v3(x,y,z) }
+priv fn cv_tri() -> bloodshot.Mesh3D {
+    let m=bloodshot.Mesh3D {}
+    let n=cv_v(0.0,0.0,1.0)
+    m.vertex(cv_v(0.8,0.0,0.0),n,0.0,0.0)
+    m.vertex(cv_v(0.55,0.05,0.0),n,0.0,1.0)
+    m.vertex(cv_v(0.55,-0.05,0.0),n,1.0,0.0)
+    m.triangle(0,1,2)
+    m
+}
+priv fn cv_about(m:bloodshot.Transform3D,q:bloodshot.V3,w:bloodshot.V3) -> bloodshot.Transform3D { bloodshot.Transform3D { origin:w.sub(m.vector(q)),..m } }
+priv fn cv_render(pinned:bool) -> Vec<f32> needs { bloodshot.Host } fails { Error,bloodshot.Error } {
+    let g=bloodshot.Geometry3D {}
+    let panel=g.add(bloodshot.Mesh3D.panel())
+    let raw=cv_tri()
+    let anchor=raw.positions[0]
+    let world=cv_v(0.1,0.0,0.0)
+    let open=cv_about(bloodshot.Transform3D {}.rotated_about(cv_v(0.0,0.0,1.0),-std.f32.PI/4.0),anchor,world)
+    let close=cv_about(bloodshot.Transform3D {}.rotated_about(cv_v(0.0,0.0,1.0),std.f32.PI/4.0),anchor,world)
+    let finish=ContactFinish { albedo:cv_v(0.9,0.9,0.9),roughness:0.6,metallic:0.0 }
+    let s=bloodshot.Scene3D {}
+    let cam=bloodshot.Camera3D { eye:cv_v(0.0,0.0,1.2),target:cv_v(0.0,0.0,0.0),focus_distance:1.2,fov_y_deg:90.0 }
+    s.begin_shutter(cam,cam,bloodshot.Trace3D { sample_key:.Some(27u64),spp:128u32,bounces:1u32,denoise_passes:0u32,firefly_limit:0.0,environment:cv_v(0.0,0.0,0.0) })
+    s.directional(panel,cv_v(0.0,0.0,-1.0),0.3,cv_v(5.0,5.0,5.0))
+    if pinned {
+        let c=ContactMesh.bind(mut g,raw.clone(),0u64,finish)?
+        c.expose(g,mut s,ContactExposure { open,close,world },"anchor-tip")?
+    } else {
+        let id=g.add(raw.clone())
+        s.moving_instance_trs(id,open,close,bloodshot.Material3D { albedo:finish.albedo,roughness:finish.roughness,metallic:finish.metallic })
+    }
+    bloodshot.trace_size(g,s,96u32,96u32)?
+}
+priv fn cv_band(img:[f32],x_world:f32) -> f32 {
+    let cx=((x_world/1.2*0.5+0.5)*96.0).to_u64()
+    let sum=0.0f32
+    for y in 47u64..50u64 { for x in (cx-1)..(cx+2) { sum+=img[4*(y*96+x)] } }
+    sum/9.0
+}
+priv fn cv_dump(img:[f32],path:str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let data:Vec<u8>=[]
+    for i in 0u64..(96u64*96u64) {
+        let v=img[4u64*i]
+        let clamped=if v<0.0 {0.0f32} else if v>1.0 {1.0f32} else {v}
+        data.push((std.f32.sqrt(clamped)*255.0).to_u64().to_u8())
+    }
+    std.sys.Fs.write(path,data)?
+}
+test "contact pivot visual: same endpoint triangle keeps declared anchor across shutter" {
+    provide { bloodshot.Host,std.sys.SystemFs,std.sys.SystemStdio } {
+        let baseline=cv_render(false)?
+        let anchored=cv_render(true)?
+        let drift_b=cv_band(baseline.view_of(),0.22)
+        let drift_a=cv_band(anchored.view_of(),0.22)
+        let contact_a=cv_band(anchored.view_of(),0.03)
+        std.sys.Stdio.eprintln("contact tip A/B: baseline drift band=$drift_b, rebased drift band=$drift_a, rebased contact band=$contact_a")
+        cv_dump(baseline.view_of(),"target/contact-proof-baseline.gray")?
+        cv_dump(anchored.view_of(),"target/contact-proof-anchored.gray")?
+        assert drift_b>0.02 && drift_a<0.001 && contact_a>0.02
+        for x in anchored.view_of() { assert std.f32.is_finite(x) && x>=0.0 }
+    }
+}

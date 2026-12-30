@@ -1,5 +1,10 @@
 # Changelog
 
+## Stationary rigid contact
+
+- Added opt-in `ContactMesh.bind` and `ContactMesh.expose` for one authored stationary surface vertex, using existing rigid shutter interpolation. Rejects inconsistent endpoints, stale geometry binding, changing scale, and out-of-scope motion; flat PBR only.
+- Original 96x96/128-spp CPU and RTX tests produced exact per-mode grayscale bytes. Drift-band brightness fell to zero; 21/21 selected combined native tests passed.
+
 ## Shared immutable mesh topology
 
 - Added opt-in `Geometry3D.add_shared_topology` and `Geometry3D.shutter_mesh_shared_topology`, preserving independent vertex data and exact local index order; invalid or mismatched sources fail without mutation.

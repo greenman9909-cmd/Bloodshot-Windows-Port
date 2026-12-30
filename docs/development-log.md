@@ -16,6 +16,8 @@ This is a record of experiments, not a feature checklist for the current release
 
 | Public opt-in shared topology API | Synthetic original fixture: 18 to 6 stored index words, eight exact CPU/RTX PNGs; combined 16/16 native tests and rigid-motion visual parity | Shipped; scope is immutable ordered mesh indices, not physical VRAM or whole-render speed. |
 
+| Stationary rigid contact | Original off-origin triangle, native CPU and RTX 96x96/128 spp exact grayscale per mode; drift-band brightness 0.44596714 to 0, contact retained | Shipped opt-in; combined 21/21 tests. Single stationary vertex/flat PBR, not general IK or speed claim. |
+
 ### Tests that did not earn promotion
 
 - Larger eight-frame batches: about 2% shorter in one matched test, higher peak GPU memory. Default stays at four.

@@ -33,6 +33,8 @@ The original rendered PNG pairs in these three scenes are byte-identical. On the
 
 **New in the engine:** opt-in `Rig.expose_with_motion(..., ShutterMotion.RigidTrs)` preserves the curved rotational shutter path. The default `Rig.expose` remains affine-compatible. Matched 64x64, 128-spp CPU and RTX grayscale output was byte-identical per mode; 4/4 new VM and native tests and 13/13 legacy native tests passed. This is a rigid-shutter fixture, not full character IK.
 
+**New in the engine:** opt-in `ContactMesh.bind` and `ContactMesh.expose` fix an authored stationary surface vertex throughout a rigid shutter interval. The original 96x96, 128-spp triangle test produced identical grayscale bytes per mode on CPU and RTX; drift-band brightness 0.44596714 to 0, anchored contact retained. Combined 21/21 selected native tests passed. This is one stationary vertex of an immutable rigid mesh with flat PBR, not multi-contact IK or a physical-distance measurement.
+
 **New in the engine:** opt-in `Geometry3D.add_shared_topology` and `Geometry3D.shutter_mesh_shared_topology` reuse exactly equal immutable ordered index words while preserving independent geometry and mesh IDs. In an original synthetic scene the stored index words fell from 18 to 6 (two-thirds fewer); all eight raw CPU/RTX PNGs were byte-identical across old and new storage modes. The combined rigid-motion and topology revision passed 16/16 selected native tests. Existing `add` and `shutter_mesh` retain independent index storage. This measures index storage, not total VRAM or render speed.
 
 ## What changed
@@ -58,7 +60,7 @@ Not a Blender comparison, a Linux-versus-Windows speedup, or a real-time frame-r
 
 ## What's in this repository?
 
-The 26 edited engine/test files live under [src](src/). The [upstream](https://github.com/anomalyco/bloodshot/tree/dec5773b290b42b55f097c703e7cc4fdd0b55b7e) submodule pins the unmodified public source. The [materializer](tools/materialize.py) joins the two and verifies the **entire engine Git tree**, not just the changed files, against the tested candidate before adding the two public fixtures. The result is a buildable source checkout, not a Windows binary installer. Blood 0.0.23 is pinned; Windows x64 support was already experimental upstream. This fork extends the rendering paths, not the Blood language itself.
+The 29 edited engine/test files live under [src](src/). The [upstream](https://github.com/anomalyco/bloodshot/tree/dec5773b290b42b55f097c703e7cc4fdd0b55b7e) submodule pins the unmodified public source. The [materializer](tools/materialize.py) joins the two and verifies the **entire engine Git tree**, not just the changed files, against the tested candidate before adding the two public fixtures. The result is a buildable source checkout, not a Windows binary installer. Blood 0.0.23 is pinned; Windows x64 support was already experimental upstream. This fork extends the rendering paths, not the Blood language itself.
 
 No third-party film kit, private scenes, benchmark footage, camera takes, SDK binaries or artist texture packs are bundled. The public fixtures can be built without them.
 

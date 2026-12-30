@@ -1,0 +1,147 @@
+/// Single stationary surface contact for a rigid indexed mesh. Rebase the asset once, not every frame.
+/// Depends on the opt-in rigid shutter policy in rig_expose.blood. No new renderer ABI or fallback.
+/// Deliberately excludes skinned/deforming geometry and object-space materials.
+namespace bloodshot.shot
+
+priv const CONTACT_MAX_ERROR_M:f64 = 0.00001
+priv const CONTACT_MAX_WORLD_RADIUS_M:f64 = 32.0
+
+/// Flat linear PBR only. The absence of object-space material options is deliberate:
+/// recentering local geometry would otherwise move object-space grain, triplanar or medium coordinates.
+@derive(Copy)
+pub struct ContactFinish {
+    pub albedo:bloodshot.V3 = bloodshot.V3 { x:0.5,y:0.5,z:0.5 }
+    pub roughness:f32 = 0.55
+    pub metallic:f32 = 0.0
+}
+
+/// The original, un-rebased object's endpoint poses and one authored stationary world point.
+/// Contact entry/release, moving target, a second anchor, and skin deformation are not this API.
+pub struct ContactExposure {
+    pub open:bloodshot.Transform3D
+    pub close:bloodshot.Transform3D
+    pub world:bloodshot.V3
+}
+
+/// Bound to the caller's immutable geometry bank; generation, span and exact pivot vertex are checked.
+/// The caller still owns bank identity, hash/lineage, and the higher-level constraint solver.
+pub struct ContactMesh {
+    priv mesh:bloodshot.MeshId
+    priv source_anchor:bloodshot.V3
+    priv pivot_vertex:u64
+    priv generation:u64
+    priv span:[u32;4]
+    priv max_rebase_error:f64
+    priv max_local_radius:f64
+    priv finish:ContactFinish
+}
+
+priv fn contact_length(v:D3) -> f64 { std.f64.sqrt(d3_dot(v,v)) }
+
+priv fn contact_finish_ok(f:ContactFinish) -> bool {
+    let c=f.albedo
+    c.x>=0.0 && c.x<=1.0 && c.y>=0.0 && c.y<=1.0 && c.z>=0.0 && c.z<=1.0
+        && f.roughness>=0.0 && f.roughness<=1.0 && f.metallic>=0.0 && f.metallic<=1.0
+}
+
+/// Bind to an actual vertex participating in a non-degenerate face, not an arbitrary invisible point.
+/// Translation preserves normals, UVs and index order. No bank writes before complete validation.
+pub fn ContactMesh.bind(mut g:bloodshot.Geometry3D,move mesh:bloodshot.Mesh3D,vertex:u64,finish:ContactFinish) -> ContactMesh fails { Error } {
+    let fault=mesh_fault(mesh)
+    if fault!="" { fail .Invalid { part:"contact mesh",why:fault } }
+    if vertex>=mesh.positions.len() { fail .Invalid { part:"contact mesh",why:"contact vertex out of range" } }
+    if !contact_finish_ok(finish) { fail .Invalid { part:"contact mesh",why:"flat contact material is outside linear PBR bounds" } }
+    let anchor=mesh.positions[vertex]
+    let surface=false
+    for k in 0u64..mesh.indices.len()/3u64 {
+        let ia=mesh.indices[3u64*k].to_u64()
+        let ib=mesh.indices[3u64*k+1u64].to_u64()
+        let ic=mesh.indices[3u64*k+2u64].to_u64()
+        if ia!=vertex && ib!=vertex && ic!=vertex { continue }
+        let e=d3_lin(d3(mesh.positions[ib]),1.0,d3(mesh.positions[ia]),-1.0)
+        let f=d3_lin(d3(mesh.positions[ic]),1.0,d3(mesh.positions[ia]),-1.0)
+        let c=d3_cross(e,f)
+        if d3_dot(c,c)>1.0e-24 { surface=true; break }
+    }
+    if !surface { fail .Invalid { part:"contact mesh",why:"contact vertex is not on a nondegenerate indexed face" } }
+    let max_error=0.0f64
+    let max_radius=0.0f64
+    for i in 0u64..mesh.positions.len() {
+        let original=mesh.positions[i]
+        let shifted=original.sub(anchor)
+        if !v3_finite(shifted) { fail .Invalid { part:"contact mesh",why:"nonfinite pivot-rebased geometry" } }
+        // Evaluate actual f32 rebase error against the original f64 values, not f32 round-trip.
+        let reconstructed=d3_lin(d3(shifted),1.0,d3(anchor),1.0)
+        let delta=d3_lin(reconstructed,1.0,d3(original),-1.0)
+        max_error=std.num.max<f64>(max_error,contact_length(delta))
+        max_radius=std.num.max<f64>(max_radius,contact_length(d3(shifted)))
+        mesh.positions[i]=shifted
+    }
+    if max_error>CONTACT_MAX_ERROR_M { fail .Invalid { part:"contact mesh",why:"pivot rebase exceeds 10-micrometre local error budget" } }
+    let id=g.add(move mesh)
+    if id.index==NONE { fail .Invalid { part:"contact mesh",why:"Geometry3D.add refused contact mesh" } }
+    let off=id.index.to_u64()*4u64
+    ContactMesh { mesh:id,source_anchor:anchor,pivot_vertex:vertex,generation:g.generation,
+        span:[g.spans[off],g.spans[off+1u64],g.spans[off+2u64],g.spans[off+3u64]],
+        max_rebase_error:max_error,max_local_radius:max_radius,finish }
+}
+
+priv fn contact_bank_ok(c:ContactMesh,g:bloodshot.Geometry3D) -> bool {
+    if c.generation!=g.generation { return false }
+    let off=c.mesh.index.to_u64()*4u64
+    if off+3u64>=g.spans.len() { return false }
+    for i in 0u64..4u64 { if g.spans[off+i]!=c.span[i] { return false } }
+    let first=c.span[0].to_u64()
+    let count=c.span[1].to_u64()
+    let idx=c.span[2].to_u64()
+    let ni=c.span[3].to_u64()
+    if c.pivot_vertex>=count || (first+count)*8u64>g.vertices.len() || idx+ni>g.indices.len() { return false }
+    let p=(first+c.pivot_vertex)*8u64
+    g.vertices[p]==0.0 && g.vertices[p+1u64]==0.0 && g.vertices[p+2u64]==0.0
+}
+
+priv fn contact_residual(p:bloodshot.Transform3D,q:bloodshot.V3,target:bloodshot.V3)->f64 {
+    let (a,b,c)=(d3(p.x),d3(p.y),d3(p.z))
+    let x=d3_lin(d3(p.origin),1.0,a,q.x.to_f64())
+    let y=d3_lin(x,1.0,b,q.y.to_f64())
+    let z=d3_lin(y,1.0,c,q.z.to_f64())
+    contact_length(d3_lin(z,1.0,d3(target),-1.0))
+}
+
+/// Pure per-exposure endpoint contract. No automatic IK, arbitrary snap, clamped fallback or release.
+/// At most 10 micrometres combined source-contact + rebase error in a bounded world-space region.
+priv fn contact_frames(c:ContactMesh,p:ContactExposure,name:str) -> (bloodshot.Transform3D,bloodshot.Transform3D) fails { Error } {
+    rigid_pair(p.open,p.close,name)?
+    if !shutter_turn_ok(p.open,p.close) { fail .Invalid { part:name.clone(),why:"contact shutter exceeds the 90-degree turn guard" } }
+    if !v3_finite(p.world) { fail .Invalid { part:name.clone(),why:"contact world target is nonfinite" } }
+    let .Some(s0)=rigid_axes(p.open) else { fail .Invalid { part:name.clone(),why:"contact axes invalid" } }
+    let .Some(s1)=rigid_axes(p.close) else { fail .Invalid { part:name.clone(),why:"contact axes invalid" } }
+    let scale=std.f64.sqrt(std.num.max<f64>(std.num.max<f64>(s0.0,std.num.max<f64>(s0.1,s0.2)),std.num.max<f64>(s1.0,std.num.max<f64>(s1.1,s1.2))))
+    if contact_length(d3(p.world))+scale*c.max_local_radius>CONTACT_MAX_WORLD_RADIUS_M {
+        fail .Invalid { part:name.clone(),why:"contact mesh exceeds 32-metre world precision scope" }
+    }
+    let r0=contact_residual(p.open,c.source_anchor,p.world)
+    let r1=contact_residual(p.close,c.source_anchor,p.world)
+    let rebase=scale*c.max_rebase_error
+    if !(std.num.max<f64>(r0,r1)+rebase<=CONTACT_MAX_ERROR_M) {
+        fail .Invalid { part:name.clone(),why:"contact endpoints miss the stationary world target or exceed rebase error budget" }
+    }
+    // Explicit, bounded correction only: replace source-point translations with the authored target.
+    (bloodshot.Transform3D { origin:p.world,..p.open },bloodshot.Transform3D { origin:p.world,..p.close })
+}
+
+/// Emit one standalone constrained rigid surface, using existing SRT with its local pivot exactly zero.
+/// The stationary world point is exact throughout the shutter; this does not certify other contacts,
+/// skinned vertices, parent-child joint continuity or collision/IK. Use only a complete planted interval.
+pub fn ContactMesh.expose(c:ContactMesh,g:bloodshot.Geometry3D,mut s:bloodshot.Scene3D,pose:ContactExposure,name:str) fails { Error } {
+    if name=="" { fail .Invalid { part:"contact mesh",why:"contact instance requires a stable name" } }
+    if !contact_bank_ok(c,g) { fail .Invalid { part:name.clone(),why:"contact geometry binding stale or mismatched" } }
+    if s.params.len()<80u64 || (s.params.len()-80u64)%104u64!=0u64 {
+        fail .Invalid { part:name.clone(),why:"contact instance requires a begun Scene3D exposure" }
+    }
+    let (a,b)=contact_frames(c,pose,name)?
+    let mat=bloodshot.Material3D { albedo:c.finish.albedo,roughness:c.finish.roughness,metallic:c.finish.metallic }
+    if xform_same(a,b) { s.instance(c.mesh,a,mat) }
+    else { s.moving_instance_trs(c.mesh,a,b,mat) }
+    s.set_instance_name(name)
+}
