@@ -35,18 +35,12 @@ The scene language, the camera, the materials, the simulation and most of the en
 
 ```mermaid
 flowchart LR
-  A[Your idea] --> B[AI coding model]
-  S[Film skill + engine manual] --> B
-  B --> F[Film source in Blood]
-  U[Original engine<br>pinned submodule] --> M[materialize.py]
-  O[Changed files<br>src and overlay] --> M
-  M --> E[Windows engine]
-  F --> E
-  E --> R[RTX ray cores]
-  R --> D[Denoiser]
-  D --> P[Pictures]
-  P --> C[Cut to a song, sound, check]
-  P -->|look, fix one thing, draw again| B
+  A[Your idea<br>and song] --> B[AI model<br>and film skill]
+  B --> C[Engine: Anomaly<br>plus this version]
+  C --> D[Ray cores<br>and denoiser]
+  D --> E[Pictures]
+  E --> F[Cut, sound,<br>check]
+  E -. look, fix one thing .-> B
 ```
 
 1. **Engine.** This repository holds only the changed files. `tools/materialize.py` joins them with Anomaly's pinned source and checks the result by its hash.
