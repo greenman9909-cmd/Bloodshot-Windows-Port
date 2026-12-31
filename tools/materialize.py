@@ -15,6 +15,10 @@ def git(repo, *args):
         ["git", "-C", str(repo), *args], text=True, encoding="utf-8"
     ).strip()
 
+def source(rel):
+    """Engine sources live in src/, every other changed engine file in overlay/."""
+    return ROOT / rel if rel.startswith("src/") else ROOT / "overlay" / rel
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, default=ROOT / "upstream")
@@ -22,9 +26,9 @@ def main():
     parser.add_argument("--check", action="store_true", help="Check overlay bytes without writing files")
     args = parser.parse_args()
     for rel, expected in META["files"].items():
-        if not rel.startswith("src/") or ".." in Path(rel).parts or "\\" in rel:
+        if Path(rel).parts[0] not in ("src", "docs", "scripts", "tools") or ".." in Path(rel).parts or "\\" in rel:
             raise SystemExit("Invalid source path in lock: " + rel)
-        if hashlib.sha256((ROOT / rel).read_bytes()).hexdigest() != expected:
+        if hashlib.sha256(source(rel).read_bytes()).hexdigest() != expected:
             raise SystemExit("Overlay differs from lock: " + rel)
     if args.check:
         print(f"Verified {len(META['files'])} overlay files.")
@@ -44,7 +48,7 @@ def main():
     for rel in META["files"]:
         target = dest / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / rel, target)
+        shutil.copyfile(source(rel), target)
     git(dest, "add", "--", *META["files"])
     tree = git(dest, "write-tree")
     if tree != META["candidate_tree"]:
@@ -55,8 +59,10 @@ def main():
             raise SystemExit("Fixture name collides with existing upstream source.")
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "fixtures" / (name + ".blood"), target)
+    extra = "src/host/tests/curved_thin_cornea_v2_tests.blood"
+    shutil.copyfile(ROOT / extra, dest / extra)
     print("Verified engine tree:", tree)
-    print("Added two independent synthetic fixtures (outside the engine fingerprint).")
+    print("Added two synthetic fixtures and one optical test (outside the engine fingerprint).")
     print("Build directory:", dest)
 
 if __name__ == "__main__":

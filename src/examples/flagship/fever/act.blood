@@ -1,0 +1,110 @@
+/// FEVER DREAM, shot by shot. One man, one giant, one dragon. Everything is a function of time.
+namespace bloodshot.fever
+
+const SHOTS: u64 = 16
+const CUT: [u64; 17] = [0, 36, 84, 108, 132, 168, 192, 216, 252, 288, 336, 360, 408, 432, 456, 492, 540]
+const BIG: f32 = 9.0
+fn start(i: u64) -> f32 { CUT[i].to_f32()/24.0 }
+fn shot_of(t: f32) -> u64 { let f = (t*24.0 + 0.01).to_u64(); let i = 0u64; while i + 1 < SHOTS && CUT[i + 1] <= f { i += 1 }; i }
+@derive(Copy)
+struct Now { u: f32, a: bloodshot.Transform3D, sa: Stance, free: bool, fa: BPose, show: bool, eyes: f32, flash: f32, gr: bloodshot.Transform3D, gp: BPose, giant: bool, jaw: f32, heat: f32, geyes: f32, cut: f32, burst: f32 }
+@derive(Copy)
+struct Key { t: f32, s: Stance, e: f32 }
+/// Through a list of stances. `e` > 1 gathers speed into the next one, `e` < 1 arrives fast and settles, 0 is even.
+fn keyed(k: [Key], u: f32) -> Stance { if u <= k[0].t { return k[0].s }; for i in 1..k.len() { if u < k[i].t { let w = (u - k[i - 1].t)/(k[i].t - k[i - 1].t); let q = if k[i].e > 1.0 { std.f32.pow(w, k[i].e) } else if k[i].e > 0.0 { 1.0 - std.f32.pow(1.0 - w, 1.0/k[i].e) } else { w*w*(3.0 - 2.0*w) }; return s_mix(k[i - 1].s, k[i].s, q) } }; k[k.len() - 1].s }
+fn key(t: f32, s: Stance, e: f32) -> Key { Key { t, s, e } }
+fn hit_r() -> Stance { stance(legs(0.46, 0.42, 0.16, 0.12, 0.14), v(0.50, 1.36, 0.02), v(0.84, 0.50, 0.16), v(0.50, -0.85, 0.0)) }
+fn low_l() -> Stance { stance(legs(0.52, 0.38, 0.22, 0.42, 0.26), v(0.46, 0.92, -0.18), v(0.62, -0.50, -0.58), v(-0.2, -0.8, -0.5)) }
+fn from_r() -> Stance { stance(legs(0.42, 0.40, 0.18, -0.62, 0.06), v(0.12, 1.26, 0.38), v(-0.30, 0.10, 0.95), v(0.95, 0.0, 0.30)) }
+fn through() -> Stance { stance(legs(0.48, 0.38, 0.18, 0.05, 0.12), v(0.52, 1.22, 0.02), v(0.98, 0.05, 0.12), v(0.12, 0.0, -0.99)) }
+fn to_l() -> Stance { stance(legs(0.50, 0.36, 0.18, 0.62, 0.14), v(0.38, 1.20, -0.30), v(0.10, 0.06, -0.99), v(-0.99, 0.0, -0.10)) }
+fn guard_up() -> Stance { stance(legs(0.34, 0.50, 0.24, -0.10, -0.08), v(0.36, 1.62, 0.26), v(0.24, 0.20, -0.95), v(0.60, 0.80, 0.0)) }
+fn guard_side() -> Stance { stance(legs(0.32, 0.48, 0.17, -0.18, 0.0), v(0.42, 1.14, 0.10), v(0.20, 0.94, -0.26), v(0.9, 0.0, 0.4)) }
+fn locked() -> Stance { stance(legs(0.40, 0.60, 0.22, 0.10, 0.20), v(0.34, 1.26, 0.0), v(0.30, 0.94, 0.16), v(0.94, -0.30, 0.0)) }
+fn rise() -> Stance { stance(legs(0.50, 0.40, 0.08, 0.05, -0.06), v(0.44, 1.56, 0.20), v(0.42, 0.82, 0.38), v(0.4, 0.3, -0.8)) }
+fn duck() -> Stance { stance(legs(0.66, 0.62, 0.47, -0.30, 0.52), v(0.10, 0.62, 0.34), v(-0.80, 0.02, 0.58), v(0.3, -0.9, 0.0)) }
+fn kneel() -> Stance { let b = legs(0.42, 0.56, 0.50, 0.0, 0.34); b.heel = v(0.0, 0.0, 0.0); b.head = v(0.0, 0.35, 0.0); b.toe = v(0.2, -0.1, 0.0); stance(b, v(0.50, 0.80, 0.02), v(0.06, -1.0, 0.02), v(1.0, 0.0, 0.0)) }
+fn aloft(s: Stance) -> Stance { let q = s; q.b.hip = v(0.0, 1.06, 0.0); q.b.lf = v(-0.52, 0.30, -0.16); q.b.rf = v(0.26, 0.42, 0.16); q.b.toe = v(0.2, -0.1, 0.0); q }
+fn carry() -> Stance { let b = legs(0.12, 0.12, 0.03, 0.0, 0.03); stance(b, v(0.26, 0.96, 0.22), v(0.62, -0.74, 0.24), v(-0.7, -0.6, 0.0)) }
+/// Feet that stay where they are put: each holds its flagstone until the body has moved past, then steps.
+fn tread(s: Stance, x: f32, stride: f32, lift: f32) -> Stance { let q = s; for k in 0..2u64 { let c = x/stride + 0.5*k.to_f32(); let n = std.f32.floor(c); let f = c - n; let g = ramp(0.52, 1.0, f); let off = (n + g - c + 0.5 - 0.24)*stride; let up = if f > 0.52 { lift*std.f32.sin((f - 0.52)/0.48*3.1416) } else { 0.0f32 }; if k == 0 { q.b.lf = q.b.lf.add(v(off, up, 0.0)) } else { q.b.rf = q.b.rf.add(v(off, up, 0.0)) } }; q }
+/// Running low with the blade trailing. `x` is the ground covered.
+fn sprint(s: Stance, x: f32) -> Stance { let q = s; let stride = 2.3f32; let c = x/stride; q.b.hip = v(0.04, 0.94 + 0.045*std.f32.abs(std.f32.sin(c*TAU)), 0.0); q.b.hipr = v(-0.10 + 0.10*std.f32.sin(c*TAU), 0.20, 0.0); q.b.chest = v(-0.18, 0.44, 0.0); q.b.head = v(0.12, 0.10, 0.0); for k in 0..2u64 { let a = (c + 0.5*k.to_f32())*TAU; let y = std.f32.max(0.0, std.f32.sin(a)); let f = v(0.56*std.f32.cos(a) + 0.04, 0.34*y + (if std.f32.cos(a) < -0.6 { 0.10f32 } else { 0.0f32 }), if k == 0 { -0.12f32 } else { 0.12f32 }); if k == 0 { q.b.lf = f; q.b.heel.x = 0.0 } else { q.b.rf = f } }; q.b.toe = v(0.05, -0.05, 0.0); q }
+fn facing(x: f32, z: f32, y: f32, a: f32) -> bloodshot.Transform3D { turned(v(x, y, z), a) }
+
+// The giant's poses, in a man's measure.
+fn g_pose(hip: bloodshot.V3, hipr: bloodshot.V3, chest: bloodshot.V3, head: bloodshot.V3, lh: bloodshot.V3, rh: bloodshot.V3) -> BPose { BPose { hip, hipr, chest, head, lh, rh, lf: v(0.16, 0.0, -0.25), rf: v(-0.18, 0.0, 0.25), toe: v(0.25, -0.35, 0.0), heel: v(0.0, 0.0, 0.0), elbow: v(-0.7, -0.2, 0.9), wrist: v(0.0, 0.0, 0.0), roll: v(-1.25, 1.25, 0.0), grip: [2u64, 2u64] } }
+fn g_loom() -> BPose { g_pose(v(0.0, 0.98, 0.0), v(0.0, 0.10, 0.0), v(0.0, 0.34, 0.0), v(0.0, -0.10, 0.0), v(0.34, 0.98, -0.58), v(0.34, 0.98, 0.58)) }
+fn g_roar() -> BPose { g_pose(v(-0.04, 0.99, 0.0), v(0.0, 0.0, 0.0), v(0.0, -0.18, 0.0), v(0.0, -0.18, 0.0), v(0.12, 1.12, -0.76), v(0.12, 1.12, 0.76)) }
+fn g_raise() -> BPose { g_pose(v(-0.02, 0.99, 0.0), v(0.20, 0.0, 0.0), v(0.35, -0.12, 0.0), v(-0.25, 0.25, 0.0), v(0.42, 1.10, -0.45), v(-0.02, 2.22, 0.36)) }
+fn g_slam() -> BPose { g_pose(v(0.14, 0.78, 0.0), v(-0.10, 0.25, 0.0), v(-0.25, 0.80, 0.0), v(0.15, -0.35, 0.0), v(-0.10, 1.10, -0.62), v(0.90, 0.32, 0.10)) }
+fn g_grab() -> BPose { g_pose(v(0.04, 0.95, 0.0), v(-0.15, 0.10, 0.0), v(-0.35, 0.30, 0.0), v(0.20, -0.15, 0.0), v(0.10, 1.05, -0.62), v(0.78, 1.42, 0.26)) }
+fn g_guard() -> BPose { g_pose(v(-0.10, 0.92, 0.0), v(0.0, 0.05, 0.0), v(0.10, 0.10, 0.0), v(0.0, 0.25, 0.0), v(0.44, 1.66, -0.02), v(0.30, 1.30, 0.34)) }
+fn g_reel() -> BPose { g_pose(v(-0.14, 0.95, 0.0), v(0.10, -0.10, 0.0), v(0.25, -0.42, 0.0), v(0.0, -0.35, 0.0), v(0.05, 1.75, -0.78), v(-0.05, 1.30, 0.60)) }
+fn g_wind() -> BPose { g_pose(v(-0.06, 0.95, 0.0), v(0.35, 0.05, 0.0), v(0.55, 0.05, 0.0), v(-0.55, 0.10, 0.0), v(-0.10, 1.55, -0.62), v(0.25, 1.15, 0.45)) }
+fn g_punch() -> BPose { g_pose(v(0.12, 0.92, 0.0), v(-0.25, 0.15, 0.0), v(-0.45, 0.25, 0.0), v(0.45, -0.10, 0.0), v(0.80, 1.52, -0.06), v(-0.10, 1.15, 0.60)) }
+@derive(Copy)
+struct GKey { t: f32, p: BPose, e: f32 }
+fn gk(t: f32, p: BPose, e: f32) -> GKey { GKey { t, p, e } }
+fn g_keyed(k: [GKey], u: f32) -> BPose { if u <= k[0].t { return k[0].p }; for i in 1..k.len() { if u < k[i].t { let w = (u - k[i - 1].t)/(k[i].t - k[i - 1].t); let q = if k[i].e > 1.0 { std.f32.pow(w, k[i].e) } else if k[i].e > 0.0 { 1.0 - std.f32.pow(1.0 - w, 1.0/k[i].e) } else { w*w*(3.0 - 2.0*w) }; return b_mix(k[i - 1].p, k[i].p, q) } }; k[k.len() - 1].p }
+// The man in the air.
+fn p_fly(right: bool) -> BPose { let b = b_stand(); b.hip = v(0.0, 1.03, 0.0); b.hipr = v(0.0, 0.02, 0.0); b.chest = v(if right { -0.22f32 } else { 0.22f32 }, -0.12, 0.0); b.head = v(0.0, -0.85, 0.0); let up = v(0.14, 2.22, 0.16); let down = v(-0.16, 1.00, 0.34); if right { b.rh = up; b.lh = v(down.x, down.y, -down.z) } else { b.lh = v(up.x, up.y, -up.z); b.rh = down }; b.lf = v(-0.16, 0.10, -0.10); b.rf = v(0.04, 0.03, 0.10); b.toe = v(-1.15, -1.15, 0.0); b.elbow = v(-0.5, 0.0, 0.8); b.grip = [2u64, 2u64]; b }
+fn p_open() -> BPose { let b = b_stand(); b.hip = v(0.0, 1.05, 0.0); b.chest = v(0.0, -0.32, 0.0); b.head = v(0.0, -0.45, 0.0); b.lh = v(-0.18, 1.62, -0.74); b.rh = v(-0.18, 1.62, 0.74); b.lf = v(-0.14, 0.06, -0.14); b.rf = v(0.10, 0.26, 0.13); b.toe = v(-0.9, -0.8, 0.0); b.grip = [0u64, 0u64]; b }
+fn p_land() -> BPose { let b = b_stand(); b.hip = v(-0.10, 0.52, 0.0); b.hipr = v(0.15, 0.35, 0.0); b.chest = v(-0.20, 0.62, 0.0); b.head = v(0.05, -0.30, 0.0); b.rh = v(0.42, 0.10, 0.20); b.lh = v(-0.45, 1.05, -0.62); b.lf = v(0.26, 0.0, -0.26); b.rf = v(-0.44, 0.0, 0.22); b.heel = v(0.0, 0.75, 0.0); b.toe = v(0.15, -0.2, 0.0); b.grip = [1u64, 2u64]; b }
+fn fly_root(p: bloodshot.V3, d: bloodshot.V3, roll: f32) -> bloodshot.Transform3D { let y = d.unit(); let x = v(0.0, -1.0, 0.0); x = x.sub(y.mul(x.dot(y))).unit(); let z = x.cross(y); let t = bloodshot.Transform3D { x, y, z, origin: v(0.0, 0.0, 0.0) }.rotated_about(y, roll); bloodshot.Transform3D { origin: p.sub(t.y.mul(1.1)), ..t } }
+fn big(x: f32, y: f32, a: f32) -> bloodshot.Transform3D { let t = turned(v(x, y, 0.0), a); bloodshot.Transform3D { x: t.x.mul(BIG), y: t.y.mul(BIG), z: t.z.mul(BIG), origin: t.origin } }
+const SLAM: f32 = 0.92
+const FIST: f32 = 0.42
+fn now(t: f32, i: u64) -> Now {
+    let u = t - start(i); let pi = 3.14159265f32; let br = std.f32.sin(t*2.2); let n = Now { u, a: facing(1.9, 0.35, 0.0, pi), sa: carry(), free: false, fa: b_stand(), show: true, eyes: 1.0, flash: 0.0, gr: big(-22.0, 0.0, 0.0), gp: g_loom(), giant: true, jaw: 0.10, heat: 1.0, geyes: 1.0, cut: -1.0, burst: -1.0 }
+    n.gp.chest.y += 0.03*br
+    if i == 0 { n.a = facing(1.9, 0.35, 0.0, 0.0); n.sa = carry(); n.sa.b.head = v(0.12*ramp(0.2, 1.3, u), 0.10 - 0.16*ramp(0.55, 0.95, u), 0.0); n.sa.b.chest.y += 0.02*br; n.eyes = 0.8 + 4.5*ramp(0.75, 1.0, u); n.giant = false }
+    if i == 1 { let k = ramp(0.75, 1.40, u); n.a = facing(1.9, 0.35, 0.0, pi*k); n.sa = tread(s_mix(carry(), g_tail(), ramp(0.8, 1.6, u)), 0.9*k, 0.9, 0.09); n.eyes = 3.0; n.gr = big(-23.5, -17.5*(1.0 - ramp(-0.2, 1.55, u)), 0.0); n.gp = g_keyed([gk(0.4, g_loom(), 0.0), gk(1.7, g_roar(), 0.0)], u); n.geyes = ramp(0.75, 1.0, u); n.heat = 0.25 + 0.75*ramp(0.7, 1.4, u) }
+    if i == 2 { n.gp = g_keyed([gk(0.0, g_loom(), 0.0), gk(0.40, g_roar(), 0.5)], u); n.jaw = 0.10 + 0.62*ramp(0.08, 0.34, u) + 0.05*std.f32.sin(u*38.0)*ramp(0.3, 0.4, u); n.heat = 1.0 + 1.0*ramp(0.1, 0.5, u); n.geyes = 1.4; n.show = false; n.gp.head = v(0.08*std.f32.sin(u*21.0)*ramp(0.25, 0.4, u), n.gp.head.y, 0.05*std.f32.sin(u*17.0)) }
+    if i == 3 { n.sa = g_mid(); n.sa.h.y += 0.02*std.f32.sin(u*5.0); n.eyes = 3.0; n.giant = false }
+    if i == 4 { let x = 8.4*std.f32.pow(clamp(u/1.5, 0.0, 1.0), 1.12); n.a = facing(0.4 - x, 1.3 + 0.7*ramp(0.5, 1.0, u), 0.0, pi); n.sa = sprint(g_tail(), x); let j = std.f32.max(0.0, u - 1.10); if j > 0.0 { n.a.origin.y = 5.6*j - 1.5*j*j; n.sa = s_mix(n.sa, aloft(g_tail()), ramp(0.0, 0.15, j)) }; n.gr.origin.x = -22.0 + 1.6*ramp(0.4, SLAM, u); n.gp = g_keyed([gk(0.0, g_raise(), 0.0), gk(0.42, g_raise(), 0.0), gk(SLAM, g_slam(), 2.6), gk(1.5, g_slam(), 0.0)], u); n.jaw = 0.45; n.heat = 1.2; n.eyes = 3.0 }
+    if i == 5 { let k = clamp(u/1.0, 0.0, 1.0); n.a = facing(-9.2 - 2.2*k, 2.4 - 0.8*k, 5.2 + 3.0*k - 1.2*k*k, pi + TAU*(1.0 - std.f32.pow(1.0 - k, 2.0)) ); n.sa = aloft(keyed([key(0.0, g_tail(), 0.0), key(0.30, through(), 1.4), key(0.9, to_l(), 0.0)], u)); n.gr.origin.x = -20.4; n.gp = g_keyed([gk(0.0, g_slam(), 0.0), gk(1.0, g_grab(), 0.0)], u); n.jaw = 0.3 + 0.2*ramp(0.3, 0.4, u); n.eyes = 3.0 }
+    if i == 6 { let k = u; n.a = facing(-12.2 - 1.6*k, -1.6, 9.0 + 5.2*k - 1.7*k*k, pi - 0.5 + 0.8*k); n.sa = aloft(keyed([key(0.0, low_l(), 0.0), key(0.16, low_l(), 0.0), key(0.38, rise(), 1.8), key(0.95, g_high(), 0.4)], u)); n.gr.origin.x = -20.4; n.gp = g_keyed([gk(0.0, g_grab(), 0.0), gk(0.34, g_grab(), 0.0), gk(0.9, g_reel(), 0.5)], u); n.jaw = 0.25 + 0.5*ramp(0.34, 0.5, u); n.heat = 1.0 + 0.8*ramp(0.34, 0.4, u); n.eyes = 3.0 }
+    if i == 7 { let w = u*6.0; let c = std.f32.floor(w); let f = ramp(0.0, 0.7, w - c); let spots = [v(-10.5, 11.0, 6.0), v(-14.5, 15.5, 5.5), v(-15.5, 9.0, 7.5), v(-10.0, 14.0, 2.0), v(-15.0, 17.0, 6.5), v(-17.0, 10.0, 8.5), v(-9.5, 13.0, 5.0), v(-15.0, 14.0, 9.0), v(-9.0, 13.0, 0.0), v(-9.0, 13.0, 0.0), v(-9.0, 13.0, 0.0)]; let q = std.num.min(c.to_u64(), 8); let p = mix3(spots[q], spots[q + 1], f); let d = spots[q + 1].sub(spots[q]); n.a = facing(p.x, p.z, p.y - 1.0, std.f32.atan2(-d.z, d.x + 0.001)); let odd = q % 2 == 0; n.sa = aloft(s_mix(if odd { from_r() } else { to_l() }, if odd { to_l() } else { from_r() }, f)); n.gr.origin.x = -20.4; n.gp = g_keyed([gk(0.0, g_reel(), 0.0), gk(0.40, g_grab(), 0.0), gk(1.0, g_grab(), 0.0), gk(1.5, g_reel(), 0.6)], u); n.jaw = 0.4 + 0.3*ramp(0.9, 1.1, u); n.cut = u - 0.96; n.heat = 1.5; n.eyes = 4.0 }
+    if i == 8 { let up = ramp(0.0, 0.9, u); n.a = facing(-9.0, 0.0, 11.6 + 0.5*up, pi + 0.6*u); n.free = true; n.fa = b_mix(p_fly(true), p_open(), ramp(0.0, 0.40, u)); n.fa.chest.y -= 0.12*ramp(0.4, 0.9, u); n.show = u < 0.93; n.eyes = 5.0; n.gp = g_reel(); n.gr.origin.x = -23.5; n.cut = 9.0 }
+    if i >= 9 { n.cut = 9.0; n.show = false }
+    if i == 9 { n.gr = big(-23.0, 0.0, -0.5*ramp(0.0, 2.0, u)); n.gp = g_keyed([gk(0.0, g_reel(), 0.0), gk(0.7, g_wind(), 0.0), gk(1.25, g_punch(), 1.6), gk(2.0, g_guard(), 0.0)], u); n.jaw = 0.5 }
+    if i == 10 { n.gr.origin.x = -30.0; n.gp = g_guard() }
+    if i == 11 { let k = ramp(0.25, 1.6, u); n.gr.origin.x = -22.5 - 1.8*k; n.gp = g_keyed([gk(0.0, g_wind(), 0.0), gk(0.40, g_guard(), 0.6), gk(1.5, g_reel(), 0.0)], u); n.gp.chest.x += 0.05*std.f32.sin(u*30.0)*k; n.jaw = 0.3 + 0.4*k; n.heat = 1.0 + 3.2*k; n.geyes = 1.5 }
+    if i == 12 { let p = v(9.0 - 21.0*u, 15.6 - 1.2*u, 2.2 - 1.6*u); n.a = fly_root(p, v(-1.0, -0.06, -0.08), 0.30*std.f32.sin(3.0*u)); n.free = true; n.fa = p_fly(true); n.show = true; n.eyes = 9.0*(if u > 0.10 { 1.0f32 } else { 0.4f32 }); n.gr.origin.x = -22.0; n.gp = g_wind(); n.heat = 2.4 }
+    if i == 13 { let k = std.f32.pow(clamp(u/FIST, 0.0, 1.0), 1.5); let back = ramp(FIST, 0.95, u); let p = mix3(v(-6.4, 14.6, 1.0), v(-11.75, 13.75, -0.55), k).add(v(-0.5*back, 0.05*back, 0.0)); n.a = fly_root(p, v(-1.0, -0.15, -0.26).unit(), 0.0); n.free = true; n.fa = b_mix(p_fly(false), p_fly(true), ramp(FIST - 0.22, FIST - 0.02, u)); n.show = true; n.eyes = 5.0; n.gr.origin.x = -21.0; n.gp = g_keyed([gk(0.0, g_wind(), 0.0), gk(FIST, g_punch(), 2.0), gk(1.0, g_reel(), 0.0)], u); n.heat = 2.4 + 2.0*ramp(FIST, 0.8, u); n.jaw = 0.5 }
+    if i == 14 { let x = if u < 0.40 { -12.0 - 34.0*u } else { -25.6 - 6.4*(u - 0.40) }; n.a = fly_root(v(x, 12.9 - 0.5*u, 0.15), v(-1.0, -0.04, 0.10), 0.9*std.f32.max(0.0, u - 0.40)); n.free = true; n.fa = p_fly(true); n.show = u < 0.20 || u > 0.31; n.eyes = 6.0; n.gr.origin.x = -21.5; n.gp = g_reel(); n.jaw = 0.75; n.heat = 3.0 + 6.0*ramp(0.0, 0.3, u); n.burst = u - 0.30 }
+    if i == 15 { let y = 7.0*std.f32.max(0.0, 1.0 - u/0.30); n.a = facing(-0.2, 0.30, y, 0.0); n.free = true; n.fa = b_mix(p_open(), p_land(), ramp(0.10, 0.36, u)); n.fa.hip.y += 0.05*ramp(0.36, 0.9, u) - 0.06*std.f32.exp(-std.f32.abs(u - 0.38)*9.0); n.fa.head.y -= 0.10*ramp(1.0, 1.7, u); n.show = true; n.eyes = 5.0*(1.0 - 0.75*ramp(0.9, 1.8, u)); n.giant = false; n.burst = 9.0 }
+    n
+}
+/// The giant's bones where they really are: the arm that was cut, the body that was broken.
+fn giant_bones(n: Now) -> Bones {
+    let o = b_solve(bloodshot.Transform3D {}, n.gp); for i in 0..15u64 { o.m[i] = n.gr.compose(o.m[i]) }
+    if n.cut > 0.0 && n.cut < 5.0 { let a = n.cut; for i in [6u64, 14u64] { let t = o.m[i]; o.m[i] = bloodshot.Transform3D { origin: t.origin.add(v(3.4*a, 2.5*a - 9.0*a*a, 5.5*a)), ..t }.rotated_about(v(0.3, 0.2, 1.0).unit(), -2.4*a) } }
+    if n.burst > 0.0 && n.burst < 5.0 { let a = n.burst; let c = o.m[1].point(v(0.05, 0.35, 0.0)); for i in 0..15u64 { let t = o.m[i]; let d = t.origin.sub(c); let k = 1.0 - std.f32.exp(-1.6*a); let sp = cone(i, 5, 1.0); o.m[i] = bloodshot.Transform3D { origin: t.origin.add(d.mul(1.15*k)).add(v(-6.0*k + sp.x*4.0*k, 5.0*k - 5.0*a*a, sp.z*5.0*k)), ..t }.rotated_about(sp.add(v(0.02, 0.0, 0.0)).unit(), 2.2*a) } }
+    o
+}
+fn lost(n: Now) -> [bool; 15] { let o = [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]; if n.cut > 5.0 { o[6] = true; o[14] = true }; o }
+fn shake(t: f32, k: f32) -> bloodshot.V3 { v(std.f32.sin(t*61.0) + 0.6*std.f32.sin(t*97.0 + 1.0), std.f32.sin(t*73.0 + 2.0) + 0.5*std.f32.sin(t*113.0), std.f32.sin(t*67.0 + 4.0)).mul(k) }
+fn lens(eye: bloodshot.V3, aim: bloodshot.V3, f: f32, stop: f32, roll: f32) -> bloodshot.Camera3D { bloodshot.Camera3D { roll_deg: roll, ..shot(eye, aim, eye.distance(aim), f, stop) } }
+
+fn view(t: f32, i: u64) -> bloodshot.Camera3D {
+    let u = t - start(i); let k = clamp(u*24.0/(CUT[i + 1] - CUT[i]).to_f32(), 0.0, 1.0); let n = now(t, i); let a = n.a.point(v(0.0, 1.15, 0.0)); let kick = 0.0f32
+    if i == 4 && u > SLAM { kick = std.f32.exp(-(u - SLAM)*6.0) }; if (i == 5 || i == 6) && u > 0.32 { kick = 0.6*std.f32.exp(-(u - 0.32)*8.0) }; if i == 13 && u > FIST { kick = 1.5*std.f32.exp(-(u - FIST)*6.0) }; if i == 14 && u > 0.30 { kick = 1.6*std.f32.exp(-(u - 0.30)*3.5) }; if i == 2 { kick = 0.5*ramp(0.2, 0.4, u) }; let jit = shake(t, 0.004).add(shake(t*1.3, 0.07*kick))
+    if i == 0 { let h = n.a.point(v(0.06, 1.79, 0.0)); return lens(h.add(v(1.15 - 0.45*k, -0.07, 0.40 - 0.24*k)).add(jit.mul(0.4)), h.add(v(0.0, 0.03, 0.0)), 0.050, 2.8, -2.0 + 3.0*k) }
+    if i == 1 { let e = ramp(0.0, 1.0, k); return lens(mix3(v(12.6, 0.42, -1.5), v(11.2, 0.60, -1.9), e).add(jit), mix3(v(-22.0, 4.6, 0.6), v(-22.0, 7.7, 0.4), e), 0.042, 8.0, 2.0 - 4.0*e) }
+    if i == 2 { let g = giant_bones(n).m[2]; let h = g.point(v(0.07, 0.13, 0.0)); return lens(g.origin.add(v(6.0 - 1.3*k, 0.1 - 0.8*k, 2.7 - 1.1*k)).add(jit), h, 0.034, 5.6, -6.0 + 8.0*k) }
+    if i == 3 { let f = man(n).sword; let c = f.point(v(mix(0.02, 0.62, ramp(0.0, 1.0, k)), 0.0, 0.0)); return lens(c.add(v(-0.10, 0.10 + 0.05*k, 0.62)).add(jit.mul(0.5)), c.add(v(0.0, 0.03, 0.0)), 0.035, 2.8, -10.0 + 8.0*k) }
+    if i == 4 { return lens(v(a.x + mix(2.9, 3.7, k), mix(0.62, 0.9, k), a.z + mix(1.9, 1.3, k)).add(jit), v(a.x - 4.5, mix(2.4, 4.2, ramp(0.1, 0.6, k)), 0.3), 0.021, 8.0, 5.0 - 7.0*k) }
+    if i == 5 { return lens(v(-4.6 - 0.8*k, 6.0 + 1.2*k, 7.4 - 1.4*k).add(jit), a.add(v(-1.4, 0.4, -0.5)), 0.026, 8.0, -9.0 + 14.0*k) }
+    if i == 6 { return lens(v(-6.6 - 0.6*k, 7.2 + 1.6*k, -6.4 + 1.2*k).add(jit), a.add(v(-1.8, 1.0, 0.6)), 0.024, 8.0, 10.0 - 14.0*k) }
+    if i == 7 { let g = -0.25 + 0.75*k; return lens(v(-16.0 + 17.0*std.f32.cos(g), 10.5 + 2.5*k, 4.0 + 17.0*std.f32.sin(g)).add(jit), v(-15.0, 11.8, 3.2), 0.027, 8.0, -5.0 + 8.0*k) }
+    if i == 8 { let g = 0.55 - 1.25*k; let d = mix(4.4, 7.6, ramp(0.35, 1.0, k)); let q = ramp(0.93, 1.30, u); d += 5.0*q; return lens(v(-9.0 + d*std.f32.cos(g), 12.4 + 0.6*k, d*std.f32.sin(g)).add(shake(t, 0.004 + 0.02*k)), mix3(v(-9.0, 12.9, 0.0), dpath(8, std.f32.max(0.0, dhead(8, u) - 1.5)), 0.75*q), 0.028, 5.6, 5.0 - 10.0*k) }
+    if i == 9 { let h = dpath(9, dhead(9, u)); return lens(mix3(v(-5.5, 9.0, 11.5), v(-6.5, 13.0, 14.5), k).add(shake(t, 0.02)), mix3(v(-21.5, 11.6, 0.0), h, 0.14), 0.021, 11.0, -4.0 + 7.0*k) }
+    if i == 10 { let h = dpath(10, dhead(10, u)); return lens(h.add(v(4.3 - 1.0*k, -0.5 + 0.3*k, 2.5 - 1.3*k)).add(shake(t, 0.010 + 0.03*ramp(0.4, 0.7, k))), h.add(v(0.35, 0.0, 0.0)), 0.032, 5.6, 4.0 - 8.0*k) }
+    if i == 11 { return lens(mix3(v(-4.0, 11.0, 17.5), v(-10.0, 12.6, 15.0), k).add(shake(t, 0.02)), mix3(v(-11.5, 13.0, 0.5), v(-16.0, 13.0, 0.0), k), 0.024, 8.0, -3.0 + 5.0*k) }
+    if i == 12 { let c = n.a.point(v(0.0, 1.5, 0.0)); return lens(c.add(v(-1.9 + 1.7*k, -0.50 + 0.65*k, 2.5 - 0.5*k)).add(shake(t, 0.014)), c.add(v(0.45, 0.0, 0.0)), 0.024, 5.6, 9.0 - 16.0*k) }
+    if i == 13 { return lens(v(-10.0 - 0.6*k, 12.7 + 0.4*k, 7.4 - 0.9*k).add(jit), v(-11.6, 13.8, -0.6), 0.026, 8.0, -7.0 + 5.0*k) }
+    if i == 14 { return lens(v(-35.5, 11.0 + 0.4*k, 4.6 - 1.2*k).add(jit), mix3(v(-22.0, 12.8, 0.0), v(-25.0, 12.9, 0.0), k), 0.026, 8.0, 5.0 - 6.0*k) }
+    let e = ramp(0.1, 1.0, k); lens(mix3(v(2.9, 0.34, -0.55), v(3.7, 0.78, -1.05), e).add(if u > 0.34 { shake(t, 0.05*std.f32.exp(-(u - 0.34)*6.0)) } else { v(0.0, 0.0, 0.0) }), mix3(v(-0.2, 1.05, 0.25), v(-0.5, 1.05, 0.05), e), 0.029, 5.6, 0.0)
+}

@@ -66,6 +66,15 @@ static void append(Stream *s,const Tree *tree,const Bank *bank,const Span *span,
   for (size_t j=first;j<s->nn;j++)
     if (s->nodes[j].count==s->base+s->nn) s->nodes[j].count=UINT32_MAX;
 }
+// The hardware owns the tree: keep only the triangles, in bank order, so that
+// a hit's primitive number is an address: roots[mesh] + 4 * primitive.
+static void flat(Stream *s,const Bank *bank,const Span *span) {
+  const uint32_t *ix=bank->indices+span->index;
+  for (uint32_t k=0;k<span->length/3;k++) {
+    for (int j=0;j<3;j++) s->words[s->nw++]=span->start+ix[3*k+j];
+    s->words[s->nw++]=k;
+  }
+}
 // Each binary SAH has (nodes + 1) / 2 leaves, each with one length word.
 static void size_mesh(Layout *p,const Mesh *m) {
   p->nodes+=m->tree.used;
@@ -98,7 +107,6 @@ const char *pt_layout(const Exposure *e,Layout *p) {
   const PtSpheres *sp=w->spheres;
   if (w->mediums) return "Scene3D Medium3D is unsupported on wgpu";
   // Alpha map is tested during analytic triangle traversal using the same level-0 data map and ray/sample hash as CPU.
-  if (w->holdout) return "Scene3D holdout is unsupported on wgpu";
   if (w->reveal) return "Scene3D PassReveal3D is unsupported on wgpu";
   // Fog's analytic and procedural optical-depth integrals are supported.
   // Extended air still explicitly fails.
@@ -177,6 +185,8 @@ const char *pt_layout(const Exposure *e,Layout *p) {
 // final meshes grow via the capacity check in hierarchy().
 static size_t with_slack(size_t size,size_t extra,bool paged) {
   size_t limit=paged ? (size_t)PageWidth*MaxPages*16 : BS_STORAGE_LIMIT;
+  // A native table can be larger than the portable limit: leave it as it is.
+  if (size>limit) return size;
   return size<=limit-extra ? size+extra : limit;
 }
 static const char *hierarchy(Compute *g,TraceBuffers *b,const World *w,const Layout *p,
@@ -188,12 +198,18 @@ static const char *hierarchy(Compute *g,TraceBuffers *b,const World *w,const Lay
   // indices and mesh ranges) with new pose, or full replacement. The
   // prefix stamp is the version at its last change. The device may have
   // missed host versions due to validation failures or CPU exposures.
+  size_t ray_bytes=p->rays ? pt_ray_indices(bank)*4 : 0;
   bool replace=!meshes || b->bank_version<bank->prefix || p->paged!=(b->nodes.view!=NULL) ||
+               p->rays!=b->flat || ray_bytes>b->ray_index.size ||
                nodes>b->nodes.capacity || words>b->indices.capacity || vertices>b->vertices.capacity;
   size_t first=replace ? 0 : b->bank_version==bank->version ? meshes : meshes-1;
   Stream s={.eye=load3(w->c)};
   if (replace) {
     b->bank_version=0;
+    pt_rays_clear(b);
+    b->flat=p->rays;
+    if (ray_bytes && !bs_reserve_table(g,&b->ray_index,(ray_bytes+ray_bytes/8+255)&~(size_t)255,WGPUBufferUsage_CopyDst|RayInputUsage))
+      return "cannot reserve ray indices";
     uint32_t *roots=realloc(b->roots,(meshes?meshes:1)*4);
     if (!roots) return "cannot allocate mesh roots";
     b->roots=roots;
@@ -232,6 +248,11 @@ static const char *hierarchy(Compute *g,TraceBuffers *b,const World *w,const Lay
       if (j+1==meshes) {
         s.nw=aligned(s.nw);
         b->pose_word=s.offset+s.nw;
+      }
+      if (p->rays) {
+        b->roots[j]=mesh->tree.used ? s.offset+s.nw : UINT32_MAX;
+        if (mesh->tree.used) flat(&s,bank,&mesh->span);
+        continue;
       }
       b->roots[j]=s.base+s.nn;
       if (mesh->tree.used) append(&s,&mesh->tree,bank,&mesh->span,NULL);
@@ -290,6 +311,10 @@ static const char *hierarchy(Compute *g,TraceBuffers *b,const World *w,const Lay
   free(s.nodes);
   pt_write(g,&b->indices,s.offset*4,s.words,aligned(s.nw)*4);
   free(s.words);
+  if (p->rays) {
+    const char *err=pt_rays(g,b,w,first);
+    if (err) { pt_rays_clear(b); b->flat=false; b->bank_version=0; return err; }
+  }
   b->bank_version=bank->version;
   return NULL;
 }

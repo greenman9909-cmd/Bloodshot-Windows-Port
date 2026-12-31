@@ -1,0 +1,110 @@
+namespace bloodshot.race
+
+//! The edit: what is on screen on every beat, how fast its action runs, and the extra lens mounts.
+
+/// One cut. `n` is the staged take, `u0` where in it we join, `cam` 0 for the take's own lens or a mount number
+/// (100 more rides with the second car). The action runs at `v0` at both ends of the cut and `v1` in the middle.
+@derive(Copy)
+struct Cut { at: f32, n: u64, u0: f32, cam: u64, v0: f32, v1: f32 }
+fn ct(at: f32, n: u64, u0: f32, cam: u64, v0: f32, v1: f32) -> Cut { Cut { at, n, u0, cam, v0, v1 } }
+const CUTS: u64 = 80
+const END_BEAT: f32 = 175.0
+fn cuts() -> [Cut; 80] {
+    [
+        // The workshop. Mounts 50 and up; the action runs with the film.
+        ct(0.0, 0, 0.0, 0, 1.0, 1.0), ct(2.0, 0, 0.0, 50, 1.0, 1.0), ct(4.0, 0, 0.0, 51, 1.0, 1.0), ct(6.0, 0, 0.0, 52, 1.0, 1.0), ct(8.0, 0, 0.0, 53, 1.0, 1.0), ct(10.0, 0, 0.0, 54, 1.0, 1.0), ct(12.0, 0, 0.0, 55, 1.0, 1.0), ct(14.0, 0, 0.0, 56, 1.0, 1.0)
+        ct(16.0, 0, 0.0, 57, 1.0, 1.0), ct(19.0, 0, 0.0, 58, 1.0, 1.0), ct(21.5, 0, 0.0, 59, 1.0, 1.0), ct(26.0, 0, 0.0, 60, 1.0, 1.0), ct(32.0, 0, 0.0, 61, 1.0, 1.0), ct(34.0, 0, 0.0, 62, 1.0, 1.0), ct(36.0, 0, 0.0, 63, 1.0, 1.0), ct(38.0, 0, 0.0, 64, 1.0, 1.0)
+        ct(40.0, 0, 0.0, 65, 1.0, 1.0), ct(42.0, 0, 0.0, 66, 1.0, 1.0), ct(44.0, 0, 0.0, 67, 1.0, 1.0), ct(46.0, 0, 0.0, 68, 1.0, 1.0), ct(48.0, 0, 0.0, 69, 1.0, 1.0), ct(50.0, 0, 0.0, 70, 1.0, 1.0), ct(52.0, 0, 0.0, 71, 1.0, 1.0), ct(54.0, 0, 0.0, 72, 1.0, 1.0), ct(56.0, 0, 0.0, 73, 1.0, 1.0), ct(60.0, 0, 0.0, 74, 1.0, 1.0)
+        // The line.
+        ct(62.0, 13, 0.0, 0, 1.0, 1.0), ct(64.0, 13, 0.7, 3, 1.0, 1.0), ct(65.0, 13, 0.42, 4, 1.0, 1.0), ct(66.0, 14, 0.1, 0, 1.0, 1.0), ct(68.0, 15, 0.35, 0, 1.6, 1.0)
+        // Go.
+        ct(70.0, 16, 0.2, 0, 2.4, 0.5), ct(72.0, 16, 1.0, 1, 1.6, 0.6), ct(73.0, 16, 1.3, 8, 1.4, 1.0), ct(74.0, 17, 0.0, 0, 1.4, 0.8), ct(76.0, 18, 0.0, 0, 2.2, 0.5), ct(78.0, 19, 0.3, 0, 2.2, 0.6), ct(80.0, 19, 1.0, 9, 1.4, 1.0), ct(81.0, 20, 0.0, 0, 1.6, 0.6)
+        ct(82.0, 21, 0.95, 0, 2.0, 0.55), ct(84.0, 21, 1.5, 2, 1.6, 0.5), ct(85.0, 22, 0.0, 0, 1.6, 0.8), ct(86.0, 23, 0.1, 0, 2.0, 0.7), ct(88.0, 24, 0.5, 0, 1.8, 0.7), ct(90.0, 26, 0.0, 0, 1.4, 0.8), ct(91.0, 25, 0.1, 0, 1.6, 0.8)
+        ct(92.0, 27, 0.2, 0, 2.2, 0.6), ct(94.0, 28, 0.0, 0, 2.2, 0.8), ct(96.0, 28, 1.0, 6, 1.4, 1.0), ct(97.0, 28, 1.2, 105, 1.4, 1.0), ct(98.0, 29, 0.3, 0, 2.2, 0.6), ct(100.0, 30, 0.2, 0, 2.0, 0.7), ct(102.0, 31, 0.3, 0, 2.2, 0.6)
+        // The world slows.
+        ct(104.0, 32, 0.4, 0, 1.4, 1.3)
+        // And comes back, a picture to the beat.
+        ct(112.0, 33, 0.0, 0, 1.8, 0.8), ct(113.0, 34, 0.0, 0, 1.4, 0.8), ct(114.0, 35, 0.0, 0, 1.2, 0.9), ct(115.0, 36, 0.0, 0, 1.4, 0.8), ct(116.0, 37, 0.0, 0, 1.4, 0.8), ct(117.0, 33, 0.4, 12, 1.4, 0.8), ct(118.0, 38, 0.2, 0, 2.2, 0.6), ct(120.0, 39, 0.2, 0, 2.2, 0.6)
+        ct(122.0, 40, 0.0, 0, 1.4, 1.0), ct(123.0, 39, 1.0, 7, 1.4, 1.0), ct(124.0, 41, 0.35, 0, 2.2, 0.55), ct(126.0, 42, 0.1, 0, 1.4, 0.8), ct(127.0, 41, 1.0, 102, 1.6, 0.6), ct(128.0, 43, 0.3, 0, 2.2, 0.6), ct(130.0, 43, 0.9, 11, 1.4, 0.8), ct(131.0, 37, 0.3, 15, 1.2, 0.9)
+        ct(132.0, 44, 0.2, 0, 1.0, 1.0), ct(135.0, 45, 0.0, 0, 2.0, 0.8), ct(138.0, 46, 0.66, 0, 1.4, 1.4), ct(144.0, 47, 0.0, 0, 1.0, 1.0)
+        // Extra angles for The Edit: start-up in the dark, the sky, the dive, the orbit, the bend from above.
+        ct(148.0, 48, 0.0, 0, 1.0, 1.0), ct(154.0, 19, 0.2, 20, 1.8, 0.8), ct(159.0, 26, 0.0, 21, 1.6, 0.8), ct(164.0, 31, 0.1, 22, 1.4, 0.6), ct(170.0, 21, 0.95, 23, 1.8, 0.6)
+        ct(175.0, 47, 0.0, 0, 1.0, 1.0)
+    ]
+}
+/// How long each staged take was blocked for, in beats: its own lens moves across that.
+fn blocked(n: u64) -> f32 {
+    let b = [4.0f32, 2.0f32, 3.0f32, 4.0f32, 2.0f32, 2.0f32, 4.0f32, 2.0f32, 6.0f32, 2.0f32, 3.0f32, 4.0f32, 2.0f32, 2.0f32, 4.0f32, 4.0f32, 4.0f32, 4.0f32, 4.0f32, 12.0f32, 2.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 4.0f32, 4.0f32, 2.0f32, 4.0f32, 2.0f32, 4.0f32, 4.0f32, 4.0f32, 10.0f32, 10.0f32]
+    if n < 13 || n > 47 { 4.0 } else { b[n - 13] }
+}
+/// `u` seconds of action, `k` how far through the take's own move, `x` how far through the cut, `rate` action seconds per film second.
+@derive(Copy)
+struct Now { c: u64, n: u64, u: f32, k: f32, x: f32, cam: u64, rate: f32, long: f32, beat: f32 }
+fn now(t: f32) -> Now {
+    let m = cuts(); let b = t/BEAT + 0.02; let c = 0u64
+    while c < CUTS - 2 && b >= m[c + 1].at { c += 1 }
+    let q = m[c]; let span = (m[c + 1].at - q.at)*BEAT; let x = clamp((t - q.at*BEAT)/span, 0.0, 1.0)
+    // Fast in, slow through the middle, fast out: every cut lands on speed.
+    let w = 2.0*x - 1.0; let u = q.u0 + span*(q.v1*x + (q.v0 - q.v1)*(w*w*w + 1.0)/6.0); let long = blocked(q.n)*BEAT
+    Now { c, n: q.n, u, k: clamp(u/long, 0.0, 1.0), x, cam: q.cam, rate: q.v1 + (q.v0 - q.v1)*w*w, long, beat: t/BEAT }
+}
+
+fn hang(q: Take, p: bloodshot.Transform3D, eye: bloodshot.V3, aim: bloodshot.V3, focal: f32, shake: f32) -> Take { Take { eye: p.point(eye), aim: p.point(aim), focus: eye.distance(aim), focal, stop: 4.0, shake, inside: 0, ..q } }
+fn bolt(q: Take, b: bloodshot.Transform3D, eye: bloodshot.V3, aim: bloodshot.V3, focal: f32, focus: f32) -> Take { Take { eye: b.point(eye), aim: b.point(aim), focus, focal, stop: 5.6, shake: 0.0035, inside: 0, ..q } }
+/// Swap the take's lens for one bolted to a car, or hung beside it.
+fn mounted(q: Take, cam: u64, x: f32) -> Take {
+    if cam == 0 { return q }
+    let r = if cam > 100 { q.b } else { q.a }; let c = if cam > 100 { cam - 100 } else { cam }; let z = pose(r, q.t); let p = z.path; let b = z.body
+    if c == 1 { return hang(q, p, v(mix(2.9, 2.4, x), 0.30, mix(2.15, 1.85, x)), v(1.28, 0.38, 0.85), 0.038, 0.008) }
+    if c == 2 { return hang(q, p, v(mix(-3.3, -2.7, x), 0.26, mix(1.95, 1.70, x)), v(-1.25, 0.38, 0.80), 0.036, 0.009) }
+    if c == 3 { return hang(q, p, v(mix(3.35, 3.05, x), 0.66, mix(1.50, 1.15, x)), v(1.96, 0.60, 0.64), 0.052, 0.003) }
+    if c == 4 { return hang(q, p, v(mix(-3.9, -3.5, x), 0.46, mix(0.75, 0.45, x)), v(-2.15, 0.53, 0.0), 0.040, 0.006) }
+    if c == 5 { return hang(q, p, v(-3.0, mix(4.9, 4.2, x), 0.2), v(0.6, 0.0, 0.0), 0.030, 0.010) }
+    if c == 6 { return hang(q, p, v(mix(11.0, 8.5, x), 0.55, 0.9), v(1.6, 0.60, 0.0), 0.085, 0.014) }
+    if c == 7 { return bolt(q, b, v(-0.35, 1.46, 0.0), v(7.0, 0.55, 0.0), 0.0175, 3.0) }
+    if c == 8 { return bolt(q, b, v(-1.75, 0.46, 1.42), v(3.0, 0.42, 0.98), 0.0190, 2.6) }
+    if c == 9 { return bolt(q, b, v(-2.95, 1.42, 0.42), v(3.0, 0.72, 0.0), 0.0185, 2.4) }
+    if c == 11 { return hang(q, p, v(mix(5.2, 3.9, x), 0.17, mix(-0.9, -0.3, x)), v(0.0, 0.62, 0.1), 0.021, 0.012) }
+    if c == 12 { let g = mix(-0.9, 1.1, x); return hang(q, p, v(0.2 + 4.7*std.f32.cos(g), 0.48, 4.7*std.f32.sin(g)), v(0.2, 0.58, 0.0), 0.028, 0.008) }
+    if c == 20 { let d = mix(-3.0, 1.4, x); return hang(q, p, v(d, mix(17.0, 11.5, x), 0.5), v(d + 1.7, 0.0, -0.6), 0.030, 0.006) }
+    if c == 21 { let g = ramp(0.0, 0.9, x); return hang(q, p, v(mix(-17.0, -5.0, g), mix(9.5, 0.85, g), mix(3.6, 0.7, g)), v(3.0, 0.55, 0.0), 0.028, 0.010) }
+    if c == 22 { let g = mix(2.75, 0.45, x); return hang(q, p, v(0.1 + 4.5*std.f32.cos(g), mix(1.5, 0.55, x), 4.5*std.f32.sin(g)), v(0.1, 0.58, 0.0), 0.028, 0.007) }
+    if c == 23 { return hang(q, p, v(mix(-5.0, -2.5, x), mix(13.0, 9.5, x), mix(-3.5, 1.5, x)), v(0.8, 0.0, 0.0), 0.034, 0.006) }
+    if c == 15 { return bolt(q, b, v(mix(2.35, 2.15, x), 1.22, 0.24), v(-0.25, 0.98, 0.34), 0.052, 2.4) }
+    q
+}
+
+/// The workshop's lens mounts.
+fn bench(cam: u64, k: f32, t: f32) -> bloodshot.Camera3D {
+    let e = spread(t).home.origin; let q = ramp(0.0, 1.0, k)
+    if cam == 0 { return shot(v(mix(1.45, 2.00, k), 0.86, mix(1.70, 1.55, k)), v(mix(0.90, 1.55, k), 0.70, 0.62), 1.15, 0.062, 2.8) }
+    if cam == 50 { return shot(v(mix(2.05, 1.75, k), mix(0.36, 0.46, k), 1.95), v(1.31, 0.36, 0.90), 1.20, 0.052, 2.8) }
+    if cam == 51 { return shot(v(mix(3.30, 2.98, k), mix(0.46, 0.60, k), mix(0.55, 1.35, k)), v(1.98, 0.585, 0.62), 1.24, 0.070, 2.8) }
+    if cam == 52 { return shot(v(mix(1.75, 1.50, k), mix(0.98, 1.04, k), mix(1.80, 1.60, k)), v(0.52, 0.88, 0.94), 1.22, 0.062, 2.8) }
+    if cam == 53 { return shot(v(mix(-1.05, -1.55, k), mix(0.24, 0.44, k), 1.95), v(-1.32, 0.37, 0.93), 1.03, 0.055, 2.8) }
+    if cam == 54 { return shot(v(mix(-3.05, -2.85, k), mix(1.42, 1.28, k), mix(1.25, 0.70, k)), v(-1.98, 1.02, 0.30), 1.30, 0.048, 2.8) }
+    if cam == 55 { return shot(v(-3.40, mix(0.92, 0.66, k), mix(-1.00, 0.05, k)), v(-2.20, 0.70, mix(-0.40, 0.10, k)), 1.25, 0.052, 2.8) }
+    if cam == 56 { return shot(v(mix(-3.15, -2.95, k), mix(0.36, 0.42, k), mix(0.75, 0.35, k)), v(-2.22, 0.52, 0.02), 0.92, 0.055, 2.8) }
+    if cam == 57 { let a = mix(2.55, 2.25, q); let d = mix(5.4, 4.3, k); return shot(v(-0.9 + d*std.f32.cos(a), mix(0.85, 1.75, k), d*std.f32.sin(a)), v(-0.95, mix(0.70, 0.90, k), 0.0), d - 0.5, 0.042, 4.0) }
+    if cam == 58 { return shot(v(mix(-2.9, -2.5, k), mix(1.75, 1.95, k), mix(1.75, 1.35, k)), v(-1.15, 0.80, 0.0), 2.2, 0.040, 4.0) }
+    if cam == 59 { // Never lose the engine: the aim rides with it, a breath behind.
+        let y = spread(t - 0.10).home.origin.y; let a = mix(2.10, 1.70, q); let d = mix(2.7, 3.1, q)
+        return shot(v(-1.17 + d*std.f32.cos(a), mix(1.15, 1.55, q) + 0.25*(y - 0.42), d*std.f32.sin(a)), v(-1.20, mix(y + 0.16, y + 0.05, q), 0.0), d - 0.1, 0.036, 5.6)
+    }
+    if cam == 60 { let a = mix(1.70, 0.40, k); let d = mix(1.9, 3.7, ramp(0.1, 0.9, k)); return shot(e.add(v(0.02 + d*std.f32.cos(a), mix(0.05, 0.55, k), d*std.f32.sin(a))), e.add(v(-0.08, 0.14, 0.0)), d, 0.036, 5.6) }
+    if cam == 61 { return shot(e.add(v(mix(1.1, 0.5, k), mix(2.7, 2.4, k), 1.5)), e.add(v(0.0, 0.30, 0.0)), 2.5, 0.032, 5.6) }
+    if cam == 62 { return shot(e.add(v(mix(2.2, 1.7, k), mix(0.10, 0.22, k), mix(0.50, 0.15, k))), e.add(v(0.30, 0.12, 0.0)), mix(1.8, 1.35, k), 0.036, 5.6) }
+    if cam == 63 { return shot(e.add(v(mix(0.55, 0.25, k), mix(0.52, 0.40, k), mix(1.22, 1.30, k))), e.add(v(mix(0.06, -0.02, k), 0.33, 0.34)), 0.95, 0.044, 5.6) }
+    if cam == 64 { return shot(e.add(v(mix(-0.42, -0.12, k), mix(0.92, 0.84, k), 1.55)), e.add(v(-0.02, 0.60, 0.62)), 0.98, 0.048, 5.6) }
+    if cam == 65 { return shot(e.add(v(mix(1.04, 0.92, k), mix(0.50, 0.34, k), mix(0.86, 0.44, k))), e.add(v(0.36, 0.17, 0.05)), mix(1.0, 0.66, k), 0.042, 5.6) }
+    if cam == 66 { return shot(e.add(v(mix(0.62, 0.30, k), mix(-0.52, -0.40, k), mix(0.95, 1.02, k))), e.add(v(0.0, -0.30, 0.0)), 0.98, 0.046, 5.6) }
+    if cam == 67 { let c = e.add(v(-0.24, 0.03, 1.02)); return shot(c.add(v(mix(0.36, 0.19, k), mix(0.20, 0.08, k), mix(0.46, 0.32, k))), c, mix(0.60, 0.36, k), 0.040, 5.6) }
+    if cam == 68 { return shot(e.add(v(mix(-0.35, -0.70, k), mix(0.32, 0.22, k), mix(1.10, 0.98, k))), e.add(v(mix(-0.55, -0.80, k), 0.0, 0.0)), 1.0, 0.040, 5.6) }
+    if cam == 69 { let a = mix(0.50, 0.95, k); return shot(v(FRONT_AXLE + 2.45*std.f32.cos(a), mix(0.45, 0.60, k), 1.20 + 2.1*std.f32.sin(a)), v(FRONT_AXLE, 0.42, 1.10), 1.75, 0.040, 4.0) }
+    if cam == 70 { return shot(v(FRONT_AXLE + mix(1.15, 0.85, k), mix(0.62, 0.50, k), mix(1.45, 1.20, k)), v(FRONT_AXLE - 0.02, 0.50, 0.62), 1.05, 0.042, 4.0) }
+    if cam == 71 { return shot(v(mix(-3.9, -3.3, k), mix(0.46, 0.62, k), mix(2.3, 1.9, k)), v(-1.0, 0.95, 0.1), 2.8, 0.030, 5.6) }
+    if cam == 72 { return shot(v(mix(6.0, 5.2, k), mix(1.35, 1.65, k), mix(1.6, 0.7, k)), v(0.0, 1.22, 0.0), 4.4, 0.034, 5.6) }
+    if cam == 73 { let a = mix(0.98, 0.42, q); let d = mix(8.6, 5.7, q); return shot(v(mix(-0.9, 0.1, q) + d*std.f32.cos(a), mix(2.3, 0.80, q), d*std.f32.sin(a)), v(mix(-1.1, -0.05, q), mix(1.15, 0.62, q), 0.0), d - 0.6, 0.036, 5.6) }
+    // Two beats of silence: the dark creeps closer to the nose.
+    shot(v(mix(4.35, 4.05, k), mix(0.50, 0.46, k), mix(0.75, 0.55, k)), v(1.2, 0.56, 0.0), 2.3, 0.050, 4.0)
+}

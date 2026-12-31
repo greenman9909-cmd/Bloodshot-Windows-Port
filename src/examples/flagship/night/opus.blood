@@ -1,0 +1,149 @@
+/// OPUS, the railway's signal keeper: ceramic and orange, a lamp for a face. Metres, +Y up, faces +X.
+namespace bloodshot.night
+
+const O_THIGH: f32 = 0.62
+const O_SHIN: f32 = 0.62
+const O_ARM: f32 = 0.52
+const O_FORE: f32 = 0.58
+fn o_pelvis() -> Part {
+    let p = part(); let h: Vec<Ring> = [ring(-0.26, 0.0, 0.14, 0.17, 2.8), ring(-0.08, 0.0, 0.25, 0.33, 3.4), ring(0.10, 0.0, 0.26, 0.34, 3.4), ring(0.26, 0.0, 0.20, 0.27, 3.0)]
+    core(mut p.frame, h, -0.26, 0.26); plate(mut p.shell, h, -0.62, 0.62, -0.20, 0.12, 0.040, true); plate(mut p.shell, h, 2.52, 3.76, -0.18, 0.12, 0.040, true); pair(mut p.shell, h, 0.72, 1.42, -0.04, 0.17, 0.034, false); pair(mut p.shell, h, 1.72, 2.42, -0.04, 0.17, 0.034, false)
+    for q in 0..2u64 { let f = if q == 0 { 1.0f32 } else { -1.0f32 }; hinge(mut p.steel, v(0.0, -0.08, 0.27*f), 0.135, 0.12); for b in 0..6u64 { let a = b.to_f32()*1.047; tube(mut p.frame, v(0.085*std.f32.cos(a), -0.08 + 0.085*std.f32.sin(a), 0.38*f), v(0.085*std.f32.cos(a), -0.08 + 0.085*std.f32.sin(a), 0.402*f), 0.012) } }
+    for k in 0..5u64 { let y = 0.17 + 0.030*k.to_f32(); let r: Vec<Ring> = [ring(y - 0.02, 0.0, 0.235, 0.300, 3.0), ring(y + 0.02, 0.0, 0.235, 0.300, 3.0)]; core(mut p.frame, r, y - 0.011, y + 0.011) }
+    p
+}
+fn o_chest() -> Part {
+    let p = part(); let h: Vec<Ring> = [ring(0.0, 0.0, 0.24, 0.31, 2.8), ring(0.16, 0.015, 0.37, 0.45, 3.2), ring(0.45, 0.02, 0.43, 0.52, 3.4), ring(0.74, 0.0, 0.40, 0.49, 3.4), ring(0.92, -0.02, 0.25, 0.32, 2.8)]
+    core(mut p.frame, h, 0.0, 0.92)
+    pair(mut p.shell, h, 0.035, 1.12, 0.47, 0.83, 0.050, false); pair(mut p.shell, h, 0.36, 1.12, 0.17, 0.44, 0.046, true); pair(mut p.shell, h, 2.10, 3.05, 0.20, 0.52, 0.045, true); pair(mut p.shell, h, 2.02, 3.05, 0.55, 0.84, 0.045, false)
+    // The hatch over his stove: a ring of bolts, bars, and the fire behind them.
+    p.steel.push_mesh(bloodshot.Mesh3D.ring(0.105, 0.150, 0.05, 0.012, 48), bloodshot.Transform3D { x: v(0.0, 0.0, 1.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 1.0, 0.0), origin: v(0.440, 0.31, 0.0) })
+    for b in 0..10u64 { let a = b.to_f32()*0.6283; tube(mut p.frame, v(0.455, 0.31 + 0.128*std.f32.sin(a), 0.128*std.f32.cos(a)), v(0.476, 0.31 + 0.128*std.f32.sin(a), 0.128*std.f32.cos(a)), 0.009) }
+    for b in 0..5u64 { let z = -0.066 + 0.033*b.to_f32(); let e = std.f32.sqrt(0.0110 - z*z); tube(mut p.frame, v(0.455, 0.31 - e, z), v(0.455, 0.31 + e, z), 0.0085) }
+    tube(mut p.lamp, v(0.400, 0.31, 0.0), v(0.428, 0.31, 0.0), 0.100)
+    // Side vents.
+    for q in 0..2u64 { let f = if q == 0 { 1.0f32 } else { -1.0f32 }; for b in 0..7u64 { box(mut p.frame, v(0.02, 0.24 + 0.042*b.to_f32(), 0.500*f), v(0.20, 0.020, 0.05), 0.006) }
+        hinge(mut p.steel, v(0.0, 0.66, 0.52*f), 0.150, 0.10)
+        tube(mut p.frame, v(-0.30, 0.86, 0.17*f), v(-0.52, 0.72, 0.20*f), 0.024); tube(mut p.frame, v(-0.52, 0.72, 0.20*f), v(-0.55, 0.30, 0.20*f), 0.024); tube(mut p.steel, v(-0.55, 0.42, 0.20*f), v(-0.55, 0.48, 0.20*f), 0.033) }
+    // Sand box and air tank on his back.
+    box(mut p.shell, v(-0.55, 0.56, 0.0), v(0.26, 0.40, 0.50), 0.045); box(mut p.frame, v(-0.55, 0.775, 0.0), v(0.21, 0.035, 0.42), 0.012); tube(mut p.steel, v(-0.58, 0.24, -0.30), v(-0.58, 0.24, 0.30), 0.085)
+    for q in 0..2u64 { let f = if q == 0 { 1.0f32 } else { -1.0f32 }; tube(mut p.frame, v(-0.58, 0.24, 0.16*f), v(-0.58, 0.24, 0.185*f), 0.092); box(mut p.steel, v(-0.69, 0.60, 0.17*f), v(0.02, 0.10, 0.05), 0.006) }
+    p.frame.push_mesh(bloodshot.Mesh3D.ring(0.165, 0.225, 0.06, 0.015, 48), at(v(-0.02, 0.925, 0.0)))
+    p
+}
+/// The lamp house. Lens on +X, hood over it, cooling fins behind; origin in the neck joint.
+fn o_head() -> Part {
+    let p = part(); let side = bloodshot.Transform3D { x: v(0.0, 1.0, 0.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 0.0, -1.0), origin: v(0.0, 0.33, 0.0) }
+    let house = [pr(0.0, -0.30), pr(0.13, -0.30), pr(0.165, -0.285), pr(0.20, -0.20), pr(0.245, -0.17), pr(0.262, -0.15), pr(0.268, 0.06), pr(0.285, 0.075), pr(0.300, 0.09), pr(0.300, 0.150), pr(0.292, 0.162), pr(0.262, 0.165), pr(0.255, 0.150), pr(0.240, 0.08), pr(0.0, 0.05)]
+    p.shell.push_mesh(bloodshot.Mesh3D.lathe_profile(house, bloodshot.LatheOptions { segments: 80u32, crease_deg: 30.0 }), side)
+    for k in 0..6u64 { p.frame.push_mesh(bloodshot.Mesh3D.ring(0.15, 0.225 - 0.012*k.to_f32(), 0.014, 0.004, 64), bloodshot.Transform3D { origin: v(-0.200 - 0.030*k.to_f32(), 0.33, 0.0), ..side }) }
+    p.steel.push_mesh(bloodshot.Mesh3D.ring(0.246, 0.262, 0.03, 0.006, 80), bloodshot.Transform3D { origin: v(0.165, 0.33, 0.0), ..side })
+    for b in 0..12u64 { let a = (b.to_f32() + 0.5)*0.5236; tube(mut p.steel, v(0.150, 0.33 + 0.281*std.f32.sin(a), 0.281*std.f32.cos(a)), v(0.176, 0.33 + 0.281*std.f32.sin(a), 0.281*std.f32.cos(a)), 0.011) }
+    // Hood: a bent sheet with thickness, open below.
+    for r in 0..2u64 { let rad = if r == 0 { 0.300f32 } else { 0.290f32 }; for i in 0..36u64 { let a0 = 0.10 + 2.94*i.to_f32()/36.0; let a1 = 0.10 + 2.94*(i + 1).to_f32()/36.0; let l0 = 0.17 + 0.23*std.f32.pow(std.f32.sin(a0), 0.7); let l1 = 0.17 + 0.23*std.f32.pow(std.f32.sin(std.f32.min(a1, 3.10)), 0.7)
+        let q0 = v(0.13, 0.33 + rad*std.f32.sin(a0), rad*std.f32.cos(a0)); let q1 = v(0.13, 0.33 + rad*std.f32.sin(a1), rad*std.f32.cos(a1)); let e0 = v(l0, q0.y, q0.z); let e1 = v(l1, q1.y, q1.z); let z = uv(0.2, 0.2)
+        if r == 0 { quad(mut p.shell, q0, e0, e1, q1, [z, z, z, z]) } else { quad(mut p.frame, q1, e1, e0, q0, [z, z, z, z]) }; tube(mut p.shell, e0.mul(1.0), e1, 0.008) } }
+    // Yoke, handle, and the two small marker lamps on the sides.
+    for q in 0..2u64 { let f = if q == 0 { 1.0f32 } else { -1.0f32 }; hinge(mut p.steel, v(-0.03, 0.33, 0.300*f), 0.062, 0.035); box(mut p.frame, v(-0.03, 0.17, 0.318*f), v(0.075, 0.30, 0.030), 0.010); tube(mut p.lamp, v(-0.12, 0.45, 0.235*f), v(-0.12, 0.462, 0.262*f), 0.022) }
+    box(mut p.frame, v(-0.03, 0.035, 0.0), v(0.10, 0.05, 0.66), 0.014); tube(mut p.steel, v(-0.03, -0.12, 0.0), v(-0.03, 0.05, 0.0), 0.085)
+    tube(mut p.steel, v(-0.13, 0.60, -0.09), v(-0.13, 0.68, -0.09), 0.012); tube(mut p.steel, v(-0.13, 0.60, 0.09), v(-0.13, 0.68, 0.09), 0.012); tube(mut p.steel, v(-0.13, 0.68, -0.10), v(-0.13, 0.68, 0.10), 0.014)
+    p
+}
+/// One louvre of the shutter, one metre long before it is scaled to its place in the round opening.
+fn o_slat() -> bloodshot.Mesh3D { let m = bloodshot.Mesh3D {}; m.push_beveled_box(v(0.010, 0.084, 1.0), 0.004, 2, bloodshot.Transform3D {}); m }
+fn o_lens() -> bloodshot.Mesh3D { bloodshot.Mesh3D.lathe_profile([pr(0.0, 0.055), pr(0.06, 0.052), pr(0.12, 0.043), pr(0.18, 0.028), pr(0.238, 0.0), pr(0.238, -0.02), pr(0.0, -0.02)], bloodshot.LatheOptions { segments: 72u32, crease_deg: 30.0 }) }
+fn o_upper() -> Part {
+    let p = part(); let ball: Vec<Ring> = [ring(-0.20, 0.0, 0.13, 0.12, 2.8), ring(-0.06, 0.0, 0.205, 0.185, 3.0), ring(0.09, 0.0, 0.200, 0.180, 2.8), ring(0.20, 0.0, 0.10, 0.09, 2.2)]
+    core(mut p.frame, ball, -0.19, 0.19); pair(mut p.shell, ball, 0.06, 1.51, -0.05, 0.185, 0.038, false); pair(mut p.shell, ball, 1.62, 3.08, -0.05, 0.185, 0.038, false); pair(mut p.shell, ball, 0.06, 1.51, -0.175, -0.066, 0.034, false); pair(mut p.shell, ball, 1.62, 3.08, -0.175, -0.066, 0.034, false)
+    tube(mut p.steel, v(0.0, 0.16, 0.0), v(0.0, 0.236, 0.0), 0.055); tube(mut p.frame, v(0.0, 0.2, 0.0), v(0.0, 0.246, 0.0), 0.026)
+    let h: Vec<Ring> = [ring(-0.52, 0.0, 0.075, 0.075, 2.4), ring(-0.42, 0.0, 0.098, 0.094, 2.8), ring(-0.27, 0.004, 0.115, 0.106, 2.8), ring(-0.12, 0.0, 0.095, 0.09, 2.4)]
+    core(mut p.frame, h, -0.52, -0.12); pair(mut p.shell, h, 0.10, 1.45, -0.43, -0.20, 0.024, true)
+    for q in 0..2u64 { let f = if q == 0 { 0.036f32 } else { -0.036f32 }; piston(mut p.frame, mut p.steel, v(-0.115, -0.18, f), v(-0.105, -0.49, f), 0.024) }
+    hinge(mut p.steel, v(0.0, -O_ARM, 0.0), 0.092, 0.108)
+    p
+}
+fn o_fore(side: f32) -> Part {
+    let p = part(); let h: Vec<Ring> = [ring(-0.46, 0.0, 0.092, 0.090, 3.0), ring(-0.34, 0.0, 0.140, 0.132, 3.2), ring(-0.16, 0.0, 0.145, 0.135, 3.0), ring(-0.05, 0.0, 0.088, 0.084, 2.4)]
+    core(mut p.frame, h, -0.46, -0.05); pair(mut p.shell, h, 0.06, 1.50, -0.44, -0.085, 0.032, true); pair(mut p.shell, h, 1.62, 3.08, -0.44, -0.125, 0.032, true)
+    for q in 0..2u64 { let f = if q == 0 { 1.0f32 } else { -1.0f32 }; tube(mut p.lamp, on_hull(h, f*1.56, -0.40), on_hull(h, f*1.56, -0.17), 0.008); piston(mut p.frame, mut p.steel, v(-0.10, -0.10, 0.10*f), v(-0.085, -0.45, 0.09*f), 0.014) }
+    tube(mut p.steel, v(0.0, -0.44, 0.0), v(0.0, -0.52, 0.0), 0.072); box(mut p.frame, v(-0.02, -0.60, 0.0), v(0.14, 0.15, 0.20), 0.026); box(mut p.shell, v(-0.082, -0.585, 0.0), v(0.042, 0.135, 0.19), 0.017)
+    for i in 0..4u64 { let z = -0.081 + 0.054*i.to_f32(); box(mut p.shell, v(-0.010, -0.688, z), v(0.115, 0.046, 0.049), 0.013); box(mut p.steel, v(-0.062, -0.682, z), v(0.044, 0.056, 0.046), 0.014); box(mut p.shell, v(0.072, -0.645, z), v(0.044, 0.100, 0.049), 0.013); box(mut p.frame, v(0.058, -0.588, z), v(0.058, 0.040, 0.046), 0.011) }
+    box(mut p.shell, v(0.070, -0.575, 0.088*side), v(0.066, 0.108, 0.052), 0.016)
+    p
+}
+fn o_thigh() -> Part {
+    let p = part(); let h: Vec<Ring> = [ring(-0.62, 0.0, 0.095, 0.095, 2.4), ring(-0.48, 0.006, 0.135, 0.125, 2.8), ring(-0.24, 0.012, 0.175, 0.158, 3.0), ring(-0.05, 0.0, 0.155, 0.140, 2.6), ring(0.05, 0.0, 0.10, 0.09, 2.2)]
+    core(mut p.frame, h, -0.62, 0.05); pair(mut p.shell, h, 0.05, 0.98, -0.50, -0.06, 0.036, true); pair(mut p.shell, h, 1.08, 1.94, -0.48, -0.10, 0.030, false); pair(mut p.shell, h, 2.05, 3.08, -0.46, -0.14, 0.034, true)
+    for q in 0..2u64 { let f = if q == 0 { 0.05f32 } else { -0.05f32 }; piston(mut p.frame, mut p.steel, v(-0.150, -0.36, f), v(-0.130, -0.62, f), 0.026) }
+    hinge(mut p.steel, v(0.0, -O_THIGH, 0.0), 0.112, 0.128); p
+}
+fn o_shin() -> Part {
+    let p = part(); let h: Vec<Ring> = [ring(-0.62, 0.0, 0.085, 0.085, 2.6), ring(-0.48, 0.0, 0.130, 0.120, 3.0), ring(-0.24, -0.012, 0.165, 0.145, 3.0), ring(-0.06, 0.0, 0.112, 0.108, 2.4)]
+    core(mut p.frame, h, -0.62, -0.06); plate(mut p.shell, h, -0.80, 0.80, -0.58, -0.10, 0.040, true); pair(mut p.shell, h, 0.92, 1.80, -0.54, -0.12, 0.028, false); pair(mut p.shell, h, 1.92, 3.08, -0.46, -0.11, 0.036, true); box(mut p.shell, v(0.125, 0.0, 0.0), v(0.066, 0.19, 0.165), 0.026)
+    for q in 0..2u64 { let f = if q == 0 { 1.0f32 } else { -1.0f32 }; tube(mut p.lamp, on_hull(h, f*0.86, -0.50), on_hull(h, f*0.86, -0.22), 0.008); piston(mut p.frame, mut p.steel, v(-0.115, -0.38, 0.045*f), v(-0.10, -0.61, 0.045*f), 0.018) }
+    hinge(mut p.steel, v(0.0, -O_SHIN, 0.0), 0.080, 0.105); p
+}
+/// Origin at the ankle, sole 0.19 below. Two steel jaws under the block close on a rail head.
+fn o_foot() -> Part {
+    let p = part(); box(mut p.frame, v(0.05, -0.155, 0.0), v(0.50, 0.06, 0.29), 0.016); box(mut p.shell, v(-0.10, -0.085, 0.0), v(0.17, 0.115, 0.25), 0.030)
+    p.shell.push_beveled_box(v(0.25, 0.095, 0.26), 0.030, 3, bloodshot.Transform3D { x: v(0.960, -0.280, 0.0), y: v(0.280, 0.960, 0.0), z: v(0.0, 0.0, 1.0), origin: v(0.095, -0.072, 0.0) }); box(mut p.shell, v(0.255, -0.110, 0.0), v(0.115, 0.062, 0.27), 0.024)
+    for q in 0..2u64 { let f = if q == 0 { 1.0f32 } else { -1.0f32 }; for x in 0..2u64 { let c = -0.10 + 0.26*x.to_f32(); box(mut p.steel, v(c, -0.175, 0.155*f), v(0.09, 0.10, 0.030), 0.008); tube(mut p.frame, v(c - 0.055, -0.135, 0.155*f), v(c + 0.055, -0.135, 0.155*f), 0.020) } }
+    p
+}
+/// Coupling hammer: 1.7 m shaft along +Y from the lower grip, a wagon hook on one side of the head, a flat face on the other.
+fn o_hammer() -> Part {
+    let p = part(); tube(mut p.steel, v(0.0, -0.45, 0.0), v(0.0, 1.32, 0.0), 0.028); tube(mut p.frame, v(0.0, -0.44, 0.0), v(0.0, -0.10, 0.0), 0.036); tube(mut p.frame, v(0.0, 0.42, 0.0), v(0.0, 0.76, 0.0), 0.036)
+    for k in 0..7u64 { tube(mut p.steel, v(0.0, -0.40 + 0.045*k.to_f32(), 0.0), v(0.0, -0.392 + 0.045*k.to_f32(), 0.0), 0.040); tube(mut p.steel, v(0.0, 0.46 + 0.045*k.to_f32(), 0.0), v(0.0, 0.468 + 0.045*k.to_f32(), 0.0), 0.040) }
+    box(mut p.shell, v(0.03, 1.30, 0.0), v(0.30, 0.19, 0.19), 0.028); tube(mut p.steel, v(0.16, 1.30, 0.0), v(0.27, 1.30, 0.0), 0.100); tube(mut p.frame, v(0.185, 1.30, 0.0), v(0.215, 1.30, 0.0), 0.108)
+    for k in 0..9u64 { let a0 = -1.25 + 0.36*k.to_f32(); let a1 = a0 + 0.36; let r = 0.13; p.steel.push_tube(v(-0.17 - r*std.f32.cos(a0), 1.28 - r*std.f32.sin(a0), 0.0), v(-0.17 - r*std.f32.cos(a1), 1.28 - r*std.f32.sin(a1), 0.0), bloodshot.TubeOptions { r0: 0.040 - 0.003*k.to_f32(), r1: 0.037 - 0.003*k.to_f32(), segments: 16, cap: true }) }
+    tube(mut p.lamp, v(0.03, 1.402, 0.0), v(0.03, 1.412, 0.0), 0.030); p
+}
+
+/// A pose in his own space: +X ahead, +Z his right. `ham` is where the hammer shaft points; `two` puts the left hand on it.
+@derive(Copy)
+struct Pose { hip: bloodshot.V3, hipr: bloodshot.V3, chest: bloodshot.V3, head: bloodshot.V3, lh: bloodshot.V3, rh: bloodshot.V3, lf: bloodshot.V3, rf: bloodshot.V3, toe: bloodshot.V3, heel: bloodshot.V3, ham: bloodshot.V3, face: f32, two: f32, open: f32 }
+fn o_stand() -> Pose { Pose { hip: v(0.0, 1.26, 0.0), hipr: v(0.0, 0.03, 0.0), chest: v(0.0, 0.07, 0.0), head: v(0.0, 0.0, 0.0), lh: v(0.22, 1.05, -0.86), rh: v(0.30, 1.12, 0.80), lf: v(0.05, 0.0, -0.30), rf: v(-0.05, 0.0, 0.30), toe: v(0.18, -0.18, 0.0), heel: v(0.0, 0.0, 0.0), ham: v(0.10, 0.98, 0.10), face: 0.0, two: 0.0, open: 1.0 } }
+fn pose_mix(a: Pose, b: Pose, t: f32) -> Pose { Pose { hip: mix3(a.hip, b.hip, t), hipr: mix3(a.hipr, b.hipr, t), chest: mix3(a.chest, b.chest, t), head: mix3(a.head, b.head, t), lh: mix3(a.lh, b.lh, t), rh: mix3(a.rh, b.rh, t), lf: mix3(a.lf, b.lf, t), rf: mix3(a.rf, b.rf, t), toe: mix3(a.toe, b.toe, t), heel: mix3(a.heel, b.heel, t), ham: mix3(a.ham, b.ham, t), face: mix(a.face, b.face, t), two: mix(a.two, b.two, t), open: mix(a.open, b.open, t) } }
+/// 0 pelvis 1 chest 2 head, 3-4 left arm, 5-6 right arm, 7-9 left leg, 10-12 right leg, 13 hammer.
+@derive(Copy)
+struct Keeper { m: [bloodshot.Transform3D; 14], open: f32 }
+fn o_solve(root: bloodshot.Transform3D, p: Pose) -> Keeper {
+    let hip = root.compose(turn(p.hip, p.hipr.x, p.hipr.y, p.hipr.z)); let chest = root.compose(turn(root_local(root, hip.point(v(0.0, 0.29, 0.0))), p.chest.x, p.chest.y, p.chest.z)); let head = root.compose(turn(root_local(root, chest.point(v(-0.02, 1.05, 0.0))), p.head.x, p.head.y, p.head.z))
+    let o = Keeper { m: [hip, hip, hip, hip, hip, hip, hip, hip, hip, hip, hip, hip, hip, hip], open: p.open }; o.m[1] = chest; o.m[2] = head
+    let grip = root.point(p.rh); let up = root.vector(p.ham).unit(); let fx = root.vector(v(std.f32.cos(p.face), 0.0, std.f32.sin(p.face))); let hx = fx.sub(up.mul(up.dot(fx))).unit(); o.m[13] = bloodshot.Transform3D { x: hx, y: up, z: hx.cross(up), origin: grip.sub(up.mul(-0.10)) }
+    let held = mix3(root.point(p.lh), grip.add(up.mul(0.68)), p.two)
+    for s in 0..2u64 {
+        let q = if s == 0 { -1.0f32 } else { 1.0f32 }; let sh = chest.point(v(0.0, 0.66, 0.72*q)); let hand = if s == 0 { held } else { grip }
+        let a = limb(sh, hand, O_ARM, O_FORE + 0.07, root.vector(v(-0.45, -1.0, 0.85*q)), -1.0); o.m[3 + 2*s] = a[0]; o.m[4 + 2*s] = a[1]
+        let f = if s == 0 { p.lf } else { p.rf }; let hj = hip.point(v(0.0, -0.08, 0.27*q)); let toe = root.compose(turn(v(f.x, f.y + 0.19, f.z), if s == 0 { p.toe.x } else { p.toe.y }, if s == 0 { p.heel.x } else { p.heel.y }, 0.0))
+        let l = limb(hj, toe.origin, O_THIGH, O_SHIN, toe.x.add(hip.x.mul(0.6)), 1.0); o.m[7 + 3*s] = l[0]; o.m[8 + 3*s] = l[1]; o.m[9 + 3*s] = toe
+    }
+    o
+}
+@derive(Copy)
+struct OpusRig { p: [PartId; 10], slat: bloodshot.MeshId, lens: bloodshot.MeshId }
+fn opus_rig(mut g: bloodshot.Geometry3D) -> OpusRig {
+    OpusRig { p: [load(mut g, "o pelvis", o_pelvis()), load(mut g, "o chest", o_chest()), load(mut g, "o head", o_head()), load(mut g, "o arm", o_upper()), load(mut g, "o left", o_fore(-1.0)), load(mut g, "o right", o_fore(1.0)), load(mut g, "o thigh", o_thigh()), load(mut g, "o shin", o_shin()), load(mut g, "o foot", o_foot()), load(mut g, "o hammer", o_hammer())], slat: g.add_named("slat", o_slat()), lens: g.add_named("lens", o_lens()) }
+}
+/// `light` is the lamp behind the shutter, 0 when he is gone. `a` and `b` are the poses at the two ends of the shutter time.
+fn draw_opus(r: OpusRig, k: Skin, mut s: bloodshot.Scene3D, a: Keeper, b: Keeper, light: f32) {
+    let ids = [0u64, 1u64, 2u64, 3u64, 4u64, 3u64, 5u64, 6u64, 7u64, 8u64, 6u64, 7u64, 8u64, 9u64]
+    let shell = bloodshot.Material3D { albedo: v(0.80, 0.78, 0.73), albedo_map: k.tint, roughness: 1.0, roughness_map: k.wear, clearcoat: 0.55, coat_roughness: 0.10 }; let trim = bloodshot.Material3D { albedo: v(0.92, 0.23, 0.035), albedo_map: k.tint, roughness: 1.0, roughness_map: k.wear, clearcoat: 0.55, coat_roughness: 0.10 }
+    let frame = bloodshot.Material3D { albedo: v(0.050, 0.050, 0.054), metallic: 0.6, roughness: 1.0, roughness_map: k.wear, clearcoat: 0.3, coat_roughness: 0.1 }; let steel = bloodshot.Material3D { albedo: v(0.56, 0.57, 0.60), metallic: 1.0, roughness: 0.26 }
+    let glow = v(9.0, 3.4, 0.75).mul(0.12 + 1.1*light); let lamp = bloodshot.Material3D { albedo: v(0.02, 0.02, 0.02), emission: glow }
+    for i in 0..14u64 { let q = r.p[ids[i]]; let accent = i == 0 || i == 3 || i == 5 || i == 8 || i == 11 || i == 13
+        s.moving_instance_trs(q.shell, a.m[i], b.m[i], if accent { trim.clone() } else { shell.clone() }); s.moving_instance_trs(q.frame, a.m[i], b.m[i], frame.clone()); s.moving_instance_trs(q.steel, a.m[i], b.m[i], steel.clone()); s.moving_instance_trs(q.lamp, a.m[i], b.m[i], lamp.clone()) }
+    let disc = bloodshot.Transform3D { x: v(0.0, 1.0, 0.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 0.0, -1.0), origin: v(0.075, 0.33, 0.0) }
+    s.moving_instance_trs(r.lens, a.m[2].compose(disc), b.m[2].compose(disc), bloodshot.Material3D { albedo: v(0.05, 0.03, 0.02), roughness: 0.12, clearcoat: 1.0, coat_roughness: 0.03, emission: v(26.0, 13.0, 4.2).mul(light) })
+    for i in 0..6u64 { let y = -0.200 + 0.080*i.to_f32(); let w = 2.0*std.f32.sqrt(0.0576 - y*y); for q in 0..1u64 { let c = [a.open, b.open]; let fr = [a.m[2], b.m[2]]; let out = [bloodshot.Transform3D {}, bloodshot.Transform3D {}]
+        for e in 0..2u64 { let g = c[e]*1.42; let l = bloodshot.Transform3D { x: v(std.f32.cos(g), std.f32.sin(g), 0.0), y: v(-std.f32.sin(g), std.f32.cos(g), 0.0), z: v(0.0, 0.0, w), origin: v(0.148, 0.33 + y, 0.0) }; out[e] = fr[e].compose(l) }
+        s.moving_instance_trs(r.slat, out[0], out[1], steel.clone()) } }
+}
+/// His lamp head alone, for the athletic body. `open` 1 is a full lamp, 0 shut.
+fn draw_lamp(r: OpusRig, k: Skin, mut s: bloodshot.Scene3D, a0: bloodshot.Transform3D, b0: bloodshot.Transform3D, open: f32, open2: f32, light: f32) {
+    let q = 0.37f32; let base = bloodshot.Transform3D { x: v(q, 0.0, 0.0), y: v(0.0, q, 0.0), z: v(0.0, 0.0, q), origin: v(0.004, 0.006, 0.0) }; let a = a0.compose(base); let b = b0.compose(base); let steel = bloodshot.Material3D { albedo: v(0.50, 0.49, 0.47), metallic: 1.0, roughness: 0.25 }
+    s.moving_instance_trs(r.p[2].shell, a, b, bloodshot.Material3D { albedo: v(0.74, 0.67, 0.58), albedo_map: k.tint, metallic: 1.0, roughness: 1.0, roughness_map: k.wear }); s.moving_instance_trs(r.p[2].frame, a, b, bloodshot.Material3D { albedo: v(0.050, 0.050, 0.054), metallic: 0.7, roughness: 0.40 }); s.moving_instance_trs(r.p[2].steel, a, b, steel.clone()); s.moving_instance_trs(r.p[2].lamp, a, b, bloodshot.Material3D { albedo: v(0.02, 0.02, 0.02), emission: v(9.0, 3.4, 0.75).mul(0.1 + light) })
+    let disc = bloodshot.Transform3D { x: v(0.0, 1.0, 0.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 0.0, -1.0), origin: v(0.075, 0.33, 0.0) }; s.moving_instance_trs(r.lens, a.compose(disc), b.compose(disc), bloodshot.Material3D { albedo: v(0.05, 0.03, 0.02), roughness: 0.12, clearcoat: 1.0, coat_roughness: 0.03, emission: v(26.0, 13.0, 4.2).mul(light) })
+    for i in 0..6u64 { let y = -0.200 + 0.080*i.to_f32(); let w = 2.0*std.f32.sqrt(0.0576 - y*y); let c = [open, open2]; let fr = [a, b]; let out = [bloodshot.Transform3D {}, bloodshot.Transform3D {}]
+        for e in 0..2u64 { let g = c[e]*1.42; out[e] = fr[e].compose(bloodshot.Transform3D { x: v(std.f32.cos(g), std.f32.sin(g), 0.0), y: v(-std.f32.sin(g), std.f32.cos(g), 0.0), z: v(0.0, 0.0, w), origin: v(0.148, 0.33 + y, 0.0) }) }; s.moving_instance_trs(r.slat, out[0], out[1], steel.clone()) }
+}

@@ -1,0 +1,17 @@
+/// Rain, splashes, flat ground.
+namespace bloodshot.fever
+
+fn flat(x0: f32, z0: f32, x1: f32, z1: f32, y: f32, per: f32) -> bloodshot.Mesh3D { let m = bloodshot.Mesh3D {}; quad(mut m, v(x0, y, z1), v(x1, y, z1), v(x1, y, z0), v(x0, y, z0), [uv(x0/per, z1/per), uv(x1/per, z1/per), uv(x1/per, z0/per), uv(x0/per, z0/per)]); m }
+/// Rain: long thin drops in a box of 26 x 18 x 26 m.
+fn rain(n: u64) -> bloodshot.Mesh3D { let m = bloodshot.Mesh3D {}; for i in 0..n { let p = v(26.0*rnd(i, 1) - 13.0, 18.0*rnd(i/4096 + i*3, 2), 26.0*rnd(i, 3) - 13.0); m.push_tube(p, p.add(v(0.035, 0.30 + 0.25*rnd(i, 4), 0.0)), bloodshot.TubeOptions { r0: 0.0024, r1: 0.0012, segments: 3, cap: false }) }; m }
+/// Rings where drops land, and small crowns.
+fn splashes(n: u64) -> bloodshot.Mesh3D { let m = bloodshot.Mesh3D {}; for i in 0..n { let p = v(24.0*rnd(i, 1) - 12.0, 0.0, 24.0*rnd(i, 2) - 12.0); for k in 0..4u64 { let a = 1.57*k.to_f32() + rnd(i, 3); m.push_tube(p, p.add(v(0.012*std.f32.cos(a), 0.020 + 0.016*rnd(i, 5 + k), 0.012*std.f32.sin(a))), bloodshot.TubeOptions { r0: 0.0016, r1: 0.0008, segments: 3, cap: false }) } }; m }
+fn bx(mut m: bloodshot.Mesh3D, x0: f32, y0: f32, z0: f32, x1: f32, y1: f32, z1: f32, b: f32) { m.push_box(v(x0, y0, z0), v(x1, y1, z1), b) }
+/// Storm cloud with the moon behind it.
+fn storm_sky() -> bloodshot.Color2D {
+    let w = 2048u32; let hh = 1024u32; let c = bloodshot.Color2D.zeros(w, hh); let a = bloodshot.fbm_tile(1024u32, 1024u32, 5u32, 7u32, 141u32); let b = bloodshot.fbm_tile(1024u32, 1024u32, 13u32, 6u32, 147u32)
+    for j in 0..hh { for i in 0..w { let th = (j.to_f32() + 0.5)/hh.to_f32()*3.14159265; let ph = (i.to_f32() + 0.5)/w.to_f32()*6.2831853; let y = std.f32.cos(th); let s = std.f32.sin(th); let dir = v(s*std.f32.sin(ph), y, -s*std.f32.cos(ph)); let k = 0.40/(std.f32.max(y, 0.0) + 0.14); let u = dir.x*k*0.6 + 8.0; let q = dir.z*k*0.6 + 8.0
+        let d1 = a.sample(u, q, .Repeat, .Bilinear); let d2 = b.sample(u + 0.2*d1, q + 0.1, .Repeat, .Bilinear); let t = clamp(0.62*d1 + 0.48*d2, 0.0, 1.2); let low = ramp(0.55, 0.0, y); let warm = ramp(0.1, 0.9, 0.5 + 0.5*dir.x)*low
+        let p = mix3(v(0.010, 0.014, 0.022), v(0.052, 0.066, 0.092), t*t).mul(0.55 + 0.85*low).add(v(0.050, 0.026, 0.012).mul(warm*(0.4 + 0.9*t))); let mo = dir.dot(v(-0.86, 0.34, -0.38).unit()); let thin = 1.0 - ramp(0.42, 0.76, t); let red = v(1.0, 0.16, 0.07); p = p.mul(0.8).add(v(0.030, 0.004, 0.003).mul(low*(0.5 + t))).add(red.mul(1.15*ramp(0.9925, 0.9932, mo)*(0.70 + 0.55*(b.sample(3.0*dir.y, 3.0*dir.z, .Repeat, .Bilinear) - 0.3))*(0.10 + 0.90*thin) + 0.24*std.f32.exp(-(1.0 - mo)*38.0)*(0.35 + 0.65*thin) + 0.06*std.f32.exp(-(1.0 - mo)*5.0)*t)); c.set(i, j, bloodshot.Rgba2D { r: p.x, g: p.y, b: p.z, a: 1.0 }) } }
+    c
+}

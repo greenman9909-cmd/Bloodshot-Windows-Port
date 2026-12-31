@@ -1,0 +1,1110 @@
+/// The coupe itself: cages, seams, lamps, wheels and cabin.
+namespace bloodshot.race
+
+fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+fn pr(r: f32, h: f32) -> bloodshot.Profile3D { bloodshot.profile3d(r, h) }
+const FRONT_AXLE: f32 = 1.33
+const REAR_AXLE: f32 = -1.32
+const AXLE_Y: f32 = 0.352
+const ARCH_R: f32 = 0.384
+const REAR_SCALE: f32 = 1.045
+
+// ---------------------------------------------------------------- body cages
+
+/// One half section: floor edge, sill, waist, shoulder, fender crown, valley, spine.
+@derive(Copy)
+struct Station { x: f32, y: [f32; 7], z: [f32; 7] }
+fn st(x: f32, y: [f32; 7], z: [f32; 7]) -> Station { Station { x, y, z } }
+
+fn body_stations() -> Vec<Station> {
+    [
+        st(-2.24, [0.40, 0.44, 0.58, 0.74, 0.885, 0.915, 0.92], [0.56, 0.68, 0.78, 0.82, 0.74, 0.50, 0.18])
+        st(-2.10, [0.28, 0.34, 0.53, 0.725, 0.880, 0.900, 0.905], [0.68, 0.82, 0.90, 0.925, 0.81, 0.54, 0.18])
+        st(-1.92, [0.18, 0.25, 0.49, 0.72, 0.890, 0.885, 0.90], [0.77, 0.91, 0.965, 0.98, 0.85, 0.57, 0.19])
+        st(-1.66, [0.14, 0.20, 0.46, 0.72, 0.915, 0.895, 0.93], [0.80, 0.94, 0.99, 1.005, 0.88, 0.60, 0.20])
+        st(-1.32, [0.13, 0.19, 0.45, 0.71, 0.905, 0.875, 0.93], [0.80, 0.94, 0.99, 1.005, 0.88, 0.62, 0.20])
+        st(-0.98, [0.13, 0.19, 0.44, 0.69, 0.865, 0.855, 0.92], [0.80, 0.93, 0.965, 0.99, 0.875, 0.63, 0.20])
+        st(-0.50, [0.12, 0.18, 0.42, 0.665, 0.79, 0.80, 0.85], [0.80, 0.93, 0.90, 0.945, 0.855, 0.63, 0.20])
+        st(0.10, [0.12, 0.18, 0.40, 0.645, 0.755, 0.775, 0.81], [0.80, 0.93, 0.875, 0.92, 0.84, 0.62, 0.20])
+        st(0.60, [0.12, 0.18, 0.40, 0.655, 0.77, 0.77, 0.80], [0.80, 0.93, 0.885, 0.925, 0.84, 0.62, 0.20])
+        st(0.98, [0.12, 0.18, 0.42, 0.675, 0.81, 0.745, 0.775], [0.80, 0.925, 0.925, 0.95, 0.84, 0.60, 0.20])
+        st(1.33, [0.12, 0.18, 0.43, 0.675, 0.825, 0.70, 0.725], [0.80, 0.925, 0.95, 0.96, 0.825, 0.58, 0.20])
+        st(1.68, [0.12, 0.17, 0.41, 0.625, 0.765, 0.64, 0.655], [0.78, 0.91, 0.935, 0.935, 0.79, 0.56, 0.20])
+        st(2.00, [0.12, 0.16, 0.34, 0.53, 0.63, 0.555, 0.57], [0.72, 0.85, 0.88, 0.86, 0.71, 0.49, 0.19])
+        st(2.24, [0.13, 0.16, 0.27, 0.41, 0.475, 0.465, 0.475], [0.50, 0.64, 0.70, 0.68, 0.57, 0.40, 0.17])
+    ]
+}
+
+fn ring_vertex(s: Station, k: u64) -> bloodshot.V3 {
+    if k < 7 { v(s.x, s.y[k], s.z[k]) } else { v(s.x, s.y[13 - k], -s.z[13 - k]) }
+}
+
+fn body_cage() -> bloodshot.QuadMesh {
+    let q = bloodshot.QuadMesh {}
+    let rows = body_stations()
+    let n = rows.len()
+    for i in 0..n {
+        for k in 0..14u64 {
+            let _ = q.push_vertex(ring_vertex(rows[i], k), bloodshot.UV3D { u: rows[i].x, v: k.to_f32() })
+        }
+    }
+    for i in 0..(n - 1) {
+        for k in 0..14u64 {
+            let k1 = (k + 1) % 14
+            let a = (i * 14 + k).to_u32(); let b = ((i + 1) * 14 + k).to_u32()
+            let c = ((i + 1) * 14 + k1).to_u32(); let d = (i * 14 + k1).to_u32()
+            q.push_quad(a, b, c, d)
+        }
+        // Shoulder line, fender crown, sill and floor edge.
+        for e in 0..4u64 {
+            let k = [0u64, 1u64, 3u64, 4u64][e]
+            let sharp = [2.5f32, 1.6f32, 2.1f32, 0.7f32][e]
+            q.crease((i * 14 + k).to_u32(), ((i + 1) * 14 + k).to_u32(), sharp)
+            q.crease((i * 14 + 13 - k).to_u32(), ((i + 1) * 14 + 13 - k).to_u32(), sharp)
+        }
+    }
+    let last = (n - 1) * 14
+    for k in 0..6u64 {
+        q.push_quad(k.to_u32(), (k + 1).to_u32(), (12 - k).to_u32(), (13 - k).to_u32())
+        q.push_quad((last + k).to_u32(), (last + 13 - k).to_u32(), (last + 12 - k).to_u32(), (last + k + 1).to_u32())
+    }
+    for k in 0..14u64 {
+        q.crease(k.to_u32(), ((k + 1) % 14).to_u32(), 2.2)
+        q.crease((last + k).to_u32(), (last + (k + 1) % 14).to_u32(), 1.2)
+    }
+    q
+}
+
+/// Greenhouse: base, beltline, cant rail, roof. Glass and roof share one shell.
+fn cabin_cage() -> bloodshot.QuadMesh {
+    let q = bloodshot.QuadMesh {}
+    let xs = [-1.95f32, -1.45f32, -0.85f32, -0.25f32, 0.28f32, 0.72f32, 1.20f32]
+    let ys: [[f32; 4]; 7] = [
+        [0.84, 0.895, 0.93, 0.94], [0.80, 0.93, 1.015, 1.035], [0.74, 0.92, 1.115, 1.150]
+        [0.70, 0.90, 1.155, 1.200], [0.70, 0.87, 1.120, 1.175], [0.70, 0.80, 0.955, 1.005], [0.64, 0.69, 0.745, 0.775]
+    ]
+    let zs: [[f32; 4]; 7] = [
+        [0.36, 0.33, 0.26, 0.10], [0.60, 0.56, 0.44, 0.17], [0.77, 0.72, 0.56, 0.21]
+        [0.80, 0.755, 0.585, 0.22], [0.80, 0.755, 0.585, 0.22], [0.755, 0.70, 0.575, 0.22], [0.54, 0.51, 0.42, 0.17]
+    ]
+    for i in 0..7u64 {
+        for k in 0..8u64 {
+            let p = if k < 4 { v(xs[i], ys[i][k], zs[i][k]) } else { v(xs[i], ys[i][7 - k], -zs[i][7 - k]) }
+            let _ = q.push_vertex(p, bloodshot.UV3D { u: xs[i], v: k.to_f32() })
+        }
+    }
+    for i in 0..6u64 {
+        for k in 0..8u64 {
+            let k1 = (k + 1) % 8
+            q.push_quad((i * 8 + k).to_u32(), ((i + 1) * 8 + k).to_u32(), ((i + 1) * 8 + k1).to_u32(), (i * 8 + k1).to_u32())
+        }
+        q.crease((i * 8 + 2).to_u32(), ((i + 1) * 8 + 2).to_u32(), 1.0)
+        q.crease((i * 8 + 5).to_u32(), ((i + 1) * 8 + 5).to_u32(), 1.0)
+    }
+    for k in 0..3u64 {
+        q.push_quad(k.to_u32(), (k + 1).to_u32(), (6 - k).to_u32(), (7 - k).to_u32())
+        q.push_quad((48 + k).to_u32(), (48 + 7 - k).to_u32(), (48 + 6 - k).to_u32(), (48 + k + 1).to_u32())
+    }
+    q
+}
+
+/// Remove the wheel openings and pull the cut edge onto a true circle.
+fn cut_arches(m: bloodshot.Mesh3D) -> bloodshot.Mesh3D {
+    let inside = Vec.filled<bool>(m.positions.len(), false)
+    let out = bloodshot.Mesh3D { positions: m.positions.clone(), normals: m.normals.clone(), uvs: m.uvs.clone() }
+    for i in 0..m.positions.len() {
+        let p = m.positions[i]
+        if std.f32.abs(p.z) < 0.60 { continue }
+        for a in 0..2u64 {
+            let ax = [FRONT_AXLE, REAR_AXLE][a]
+            let grow = if a == 0 { 1.0f32 } else { REAR_SCALE }
+            let cy = AXLE_Y * grow; let radius = ARCH_R * grow
+            let dx = p.x - ax; let dy = p.y - cy
+            let d = std.f32.sqrt(dx*dx + dy*dy)
+            if d < radius {
+                inside[i] = true
+                let k = radius / std.f32.max(d, 0.001)
+                out.positions[i] = v(ax + dx*k, cy + dy*k, p.z)
+            }
+        }
+    }
+    let t = 0u64
+    while t + 2 < m.indices.len() {
+        let a = m.indices[t]; let b = m.indices[t + 1]; let c = m.indices[t + 2]
+        if !(inside[a.to_u64()] && inside[b.to_u64()] && inside[c.to_u64()]) {
+            out.indices.push(a); out.indices.push(b); out.indices.push(c)
+        }
+        t += 3
+    }
+    out
+}
+
+// ---------------------------------------------------------------- pressed-in vents
+
+/// A convex four-cornered pocket seen along `dir`, pushed `depth` into the panel.
+@derive(Copy)
+struct Pocket { c: [bloodshot.V3; 4], dir: bloodshot.V3, depth: f32, soft: f32 }
+
+fn pockets() -> Vec<Pocket> {
+    let back = v(-1.0, 0.0, 0.0); let side = v(0.0, 0.0, -1.0); let fore = v(1.0, 0.0, 0.0)
+    [
+        Pocket { c: [v(2.2, 0.185, 0.40), v(2.2, 0.185, -0.40), v(2.2, 0.345, -0.335), v(2.2, 0.345, 0.335)], dir: back, depth: 0.10, soft: 0.022 }
+        Pocket { c: [v(2.1, 0.19, 0.80), v(2.1, 0.19, 0.46), v(2.1, 0.335, 0.435), v(2.1, 0.385, 0.80)], dir: back, depth: 0.10, soft: 0.022 }
+        Pocket { c: [v(2.04, 0.530, 0.43), v(2.02, 0.572, 0.725), v(1.77, 0.715, 0.830), v(1.92, 0.632, 0.585)], dir: v(-0.8, -0.6, 0.0), depth: 0.022, soft: 0.016 }
+        Pocket { c: [v(-0.56, 0.37, 0.9), v(-0.93, 0.42, 0.9), v(-0.93, 0.71, 0.9), v(-0.70, 0.655, 0.9)], dir: side, depth: 0.075, soft: 0.030 }
+        Pocket { c: [v(-2.3, 0.705, -0.80), v(-2.3, 0.705, 0.80), v(-2.3, 0.815, 0.78), v(-2.3, 0.815, -0.78)], dir: fore, depth: 0.030, soft: 0.018 }
+        Pocket { c: [v(-2.3, 0.40, -0.60), v(-2.3, 0.40, 0.60), v(-2.3, 0.605, 0.70), v(-2.3, 0.605, -0.70)], dir: fore, depth: 0.090, soft: 0.022 }
+    ]
+}
+
+/// Signed inset of `p` from the nearest side of the pocket, measured across `dir`.
+fn Pocket.inset(k: Pocket, p: bloodshot.V3) -> f32 {
+    let d = k.dir.unit()
+    let mid = k.c[0].add(k.c[1]).add(k.c[2]).add(k.c[3]).mul(0.25)
+    let near = 1.0e9f32
+    for i in 0..4u64 {
+        let a = k.c[i]; let e = k.c[(i + 1) % 4].sub(a)
+        let raw = e.cross(d)
+        let n = raw.sub(d.mul(raw.dot(d))).unit()
+        let inward = if mid.sub(a).dot(n) > 0.0 { n } else { n.mul(-1.0) }
+        near = std.f32.min(near, p.sub(a).dot(inward))
+    }
+    near
+}
+
+/// The four corners pulled in past the soft wall, so a lining sits on the flat floor.
+fn Pocket.floor(k: Pocket) -> [bloodshot.V3; 4] {
+    let d = k.dir.unit()
+    let mid = k.c[0].add(k.c[1]).add(k.c[2]).add(k.c[3]).mul(0.25)
+    let out = k.c
+    for i in 0..4u64 {
+        let n: [bloodshot.V3; 2] = [d, d]
+        for e in 0..2u64 {
+            let a = k.c[(i + 3 + e) % 4]; let b = k.c[(i + e) % 4]
+            let raw = b.sub(a).cross(d); let u = raw.sub(d.mul(raw.dot(d))).unit()
+            n[e] = if mid.sub(a).dot(u) > 0.0 { u } else { u.mul(-1.0) }
+        }
+        out[i] = k.c[i].add(n[0].add(n[1]).mul(k.soft * 0.92 / std.f32.max(0.25, 1.0 + n[0].dot(n[1]))))
+    }
+    out
+}
+
+fn press(m: bloodshot.Mesh3D) -> bloodshot.Mesh3D {
+    let out = bloodshot.Mesh3D { positions: m.positions.clone(), normals: m.normals.clone(), uvs: m.uvs.clone(), indices: m.indices.clone() }
+    let all = pockets()
+    for i in 0..m.positions.len() {
+        let p = m.positions[i]
+        let sign = if p.z < 0.0 { -1.0f32 } else { 1.0f32 }
+        let q = v(p.x, p.y, std.f32.abs(p.z)); let n = v(m.normals[i].x, m.normals[i].y, m.normals[i].z * sign)
+        for k in 0..all.len() {
+            let pocket = all[k]; let d = pocket.dir.unit()
+            if n.dot(d) > -0.15 { continue }
+            let t = ui.clamp01(pocket.inset(q) / pocket.soft)
+            if t <= 0.0 { continue }
+            let push = d.mul(pocket.depth * t*t*(3.0 - 2.0*t))
+            out.positions[i] = v(p.x + push.x, p.y + push.y, p.z + push.z * sign)
+        }
+    }
+    bloodshot.mesh_recompute_normals(mut out)
+    out
+}
+
+// ---------------------------------------------------------------- casting onto the shell
+
+@derive(Copy)
+struct Hit { ok: bool, p: bloodshot.V3, n: bloodshot.V3 }
+
+fn cast(m: bloodshot.Mesh3D, origin: bloodshot.V3, dir: bloodshot.V3) -> Hit {
+    let best = 1.0e9f32
+    let hit = Hit { ok: false, p: origin, n: v(0.0, 1.0, 0.0) }
+    let t = 0u64
+    while t + 2 < m.indices.len() {
+        let a = m.positions[m.indices[t].to_u64()]
+        let e1 = m.positions[m.indices[t + 1].to_u64()].sub(a)
+        let e2 = m.positions[m.indices[t + 2].to_u64()].sub(a)
+        t += 3
+        let h = dir.cross(e2)
+        let det = e1.dot(h)
+        if std.f32.abs(det) < 1.0e-10 { continue }
+        let f = 1.0 / det
+        let s = origin.sub(a)
+        let u = f * s.dot(h)
+        if u < 0.0 || u > 1.0 { continue }
+        let q = s.cross(e1)
+        let w = f * dir.dot(q)
+        if w < 0.0 || u + w > 1.0 { continue }
+        let d = f * e2.dot(q)
+        if d > 0.0001 && d < best {
+            best = d
+            let n = e1.cross(e2).unit()
+            hit = Hit { ok: true, p: origin.add(dir.mul(d)), n: if n.dot(dir) > 0.0 { n.mul(-1.0) } else { n } }
+        }
+    }
+    hit
+}
+
+/// Only the triangles near a path, so a cast tests hundreds of faces and not the whole car.
+fn nearby(m: bloodshot.Mesh3D, pts: [bloodshot.V3], dir: bloodshot.V3) -> bloodshot.Mesh3D {
+    let lo = pts[0]; let hi = pts[0]
+    for i in 0..pts.len { lo = lo.min(pts[i]); hi = hi.max(pts[i]) }
+    let d = dir.abs()
+    let pad = v(0.05 + 1.2*d.x, 0.05 + 1.2*d.y, 0.05 + 1.2*d.z)
+    lo = lo.sub(pad); hi = hi.add(pad)
+    let out = bloodshot.Mesh3D { positions: m.positions.clone() }
+    let t = 0u64
+    while t + 2 < m.indices.len() {
+        let a = m.positions[m.indices[t].to_u64()]
+        if a.x > lo.x && a.x < hi.x && a.y > lo.y && a.y < hi.y && a.z > lo.z && a.z < hi.z {
+            for k in 0..3u64 { out.indices.push(m.indices[t + k]) }
+        }
+        t += 3
+    }
+    out
+}
+
+fn mirror(p: bloodshot.V3) -> bloodshot.V3 { v(p.x, p.y, -p.z) }
+
+/// Lay a thin bead along a path of approximate points, cast along `dir` onto `shell`.
+fn bead(mut m: bloodshot.Mesh3D, whole: bloodshot.Mesh3D, path: [bloodshot.V3], dir: bloodshot.V3,
+             radius: f32, lift: f32, both: bool) {
+    let d = dir.unit()
+    let pts: Vec<bloodshot.V3> = []
+    let shell = nearby(whole, path, d)
+    let curve = bloodshot.Spline3D.centripetal(path)
+    let samples = curve.sample_arclen(std.num.max<u64>(8, (curve.length() / 0.018).to_u64()))
+    for i in 0..samples.len() {
+        let h = cast(shell, samples[i].p.sub(d.mul(1.5)), d)
+        if h.ok { pts.push(h.p.add(h.n.mul(lift))) }
+    }
+    if pts.len() < 2 { return }
+    for i in 0..(pts.len() - 1) {
+        if pts[i].distance(pts[i + 1]) > 0.12 { continue }
+        let o = bloodshot.TubeOptions { r0: radius, r1: radius, segments: 8, cap: true }
+        m.push_tube(pts[i], pts[i + 1], o)
+        if both { m.push_tube(mirror(pts[i]), mirror(pts[i + 1]), o) }
+    }
+}
+
+/// A shut line: a flat dark ribbon following the panel, not a cord lying on it.
+fn seam(mut m: bloodshot.Mesh3D, whole: bloodshot.Mesh3D, path: [bloodshot.V3], dir: bloodshot.V3, wide: f32, both: bool) {
+    let d = dir.unit()
+    let shell = nearby(whole, path, d)
+    let curve = bloodshot.Spline3D.centripetal(path)
+    let samples = curve.sample_arclen(std.num.max<u64>(8, (curve.length() / 0.012).to_u64()))
+    let hits: Vec<Hit> = []
+    for i in 0..samples.len() { let h = cast(shell, samples[i].p.sub(d.mul(1.5)), d); if h.ok { hits.push(h) } }
+    if hits.len() < 2 { return }
+    let sides = if both { 2u64 } else { 1u64 }
+    for i in 0..(hits.len() - 1) {
+        let a = hits[i]; let b = hits[i + 1]
+        if a.p.distance(b.p) > 0.10 { continue }
+        let along = hits[std.num.min<u64>(i + 2, hits.len() - 1)].p.sub(hits[if i > 0 { i - 1 } else { 0u64 }].p).unit()
+        let next = hits[std.num.min<u64>(i + 3, hits.len() - 1)].p.sub(a.p).unit()
+        let wa = a.n.cross(along).unit().mul(wide*0.5); let wb = b.n.cross(next).unit().mul(wide*0.5)
+        let la = a.p.add(a.n.mul(0.0007)); let lb = b.p.add(b.n.mul(0.0007))
+        for q in 0..sides {
+            let c = [la.sub(wa), lb.sub(wb), lb.add(wb), la.add(wa)]
+            let z = [uv(0.0, 0.0), uv(1.0, 0.0), uv(1.0, 1.0), uv(0.0, 1.0)]
+            if q == 0 { quad(mut m, c[0], c[1], c[2], c[3], z) } else { quad(mut m, mirror(c[3]), mirror(c[2]), mirror(c[1]), mirror(c[0]), z) }
+        }
+    }
+}
+
+/// Honeycomb wire on the floor of a pocket that faces along X.
+fn honey(mut m: bloodshot.Mesh3D, whole: bloodshot.Mesh3D, pocket: Pocket, size: f32, wire: f32, both: bool) {
+    let d = pocket.dir.unit()
+    let shell = nearby(whole, pocket.c, d)
+    let o = bloodshot.TubeOptions { r0: wire, r1: wire, segments: 6, cap: true }
+    let lo = pocket.c[0].min(pocket.c[1]).min(pocket.c[2]).min(pocket.c[3]); let hi = pocket.c[0].max(pocket.c[1]).max(pocket.c[2]).max(pocket.c[3])
+    let dy = size*1.5; let dz = size*1.7320508
+    for j in 0..=((hi.y - lo.y)/dy).to_u64() + 1 {
+        for i in 0..=((hi.z - lo.z)/dz).to_u64() + 1 {
+            let c = v(pocket.c[0].x, lo.y + dy*j.to_f32(), lo.z + dz*(i.to_f32() + (if j % 2 == 0 { 0.0f32 } else { 0.5f32 })))
+            let ends: Vec<bloodshot.V3> = []
+            for k in 0..4u64 {
+                let a = (k.to_f32() + 0.5) * std.f32.PI/3.0
+                let p = c.add(v(0.0, size*std.f32.sin(a), size*std.f32.cos(a)))
+                if pocket.inset(p) < pocket.soft*0.5 { continue }
+                let h = cast(shell, p.sub(d.mul(1.5)), d)
+                if h.ok { ends.push(h.p.sub(d.mul(0.012))) }
+            }
+            if ends.len() < 4 { continue }
+            for k in 0..3u64 {
+                m.push_tube(ends[k], ends[k + 1], o)
+                if both { m.push_tube(mirror(ends[k]), mirror(ends[k + 1]), o) }
+            }
+        }
+    }
+}
+
+/// Where the greenhouse is glass. The rest is a black frame and roof.
+fn glazed(p: bloodshot.V3) -> bool {
+    let z = std.f32.abs(p.z)
+    let w = (1.13 - p.x)/0.83
+    let half = 0.5*mix(1.24, 1.04, ui.clamp01(w))
+    if w > 0.07 && w < 0.94 && z < half - 0.055 && p.y > 0.75 { return true }
+    let xs = [-0.85f32, -0.25f32, 0.28f32, 0.72f32, 1.20f32]; let lo = [0.915f32, 0.900f32, 0.875f32, 0.810f32, 0.72f32]; let hi = [1.075f32, 1.105f32, 1.070f32, 0.925f32, 0.74f32]
+    if p.x < -0.44 || p.x > 0.74 || z < 0.545 { return false }
+    for i in 0..4u64 {
+        if p.x < xs[i] || p.x > xs[i + 1] { continue }
+        let t = (p.x - xs[i])/(xs[i + 1] - xs[i])
+        return p.y > mix(lo[i], lo[i + 1], t) && p.y < mix(hi[i], hi[i + 1], t)
+    }
+    false
+}
+fn split_glass(m: bloodshot.Mesh3D, glass: bool) -> bloodshot.Mesh3D {
+    let out = bloodshot.Mesh3D { positions: m.positions.clone(), normals: m.normals.clone(), uvs: m.uvs.clone() }
+    let t = 0u64
+    while t + 2 < m.indices.len() {
+        let c = m.positions[m.indices[t].to_u64()].add(m.positions[m.indices[t + 1].to_u64()]).add(m.positions[m.indices[t + 2].to_u64()]).mul(1.0/3.0)
+        if glazed(c) == glass { for i in 0..3u64 { out.indices.push(m.indices[t + i]) } }
+        t += 3
+    }
+    out
+}
+
+/// Two seats, dash, bulkhead and roll hoop: what the street sees through the windows.
+fn interior() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    m.push_box(v(-1.30, 0.24, -0.70), v(0.98, 0.28, 0.70), 1.0)
+    m.push_mesh(soft_box(v(0.40, 0.16, 1.22), 2.0), bloodshot.Transform3D.at(v(0.86, 0.725, 0.0)))
+    m.push_mesh(soft_box(v(0.16, 0.10, 0.36), 1.8), bloodshot.Transform3D.at(v(0.68, 0.835, 0.36)))
+    m.push_mesh(soft_box(v(0.10, 0.60, 1.28), 2.2), bloodshot.Transform3D.at(v(-0.86, 0.66, 0.0)))
+    m.push_mesh(soft_box(v(1.30, 0.16, 0.22), 1.8), bloodshot.Transform3D.at(v(0.05, 0.42, 0.0)))
+    for q in 0..2u64 {
+        let f = if q == 0 { 1.0f32 } else { -1.0f32 }
+        let z = 0.36*f; let back = v(0.0, 0.0, 1.0)
+        m.push_mesh(soft_box(v(0.50, 0.14, 0.44), 1.4), bloodshot.Transform3D.at(v(-0.28, 0.42, z)))
+        m.push_mesh(soft_box(v(0.13, 0.56, 0.42), 1.5), bloodshot.Transform3D.at(v(-0.60, 0.70, z)).rotated_about(back, 0.20))
+        for e in 0..2u64 { m.push_mesh(soft_box(v(0.20, 0.44, 0.08), 1.2), bloodshot.Transform3D.at(v(-0.52, 0.68, z + (if e == 0 { 0.21f32 } else { -0.21f32 }))).rotated_about(back, 0.20)) }
+        m.push_mesh(soft_box(v(0.10, 0.17, 0.24), 1.3), bloodshot.Transform3D.at(v(-0.665, 0.985, z)).rotated_about(back, 0.18))
+        m.push_tube(v(-0.80, 0.60, 0.60*f), v(-0.78, 1.03, 0.47*f), bloodshot.TubeOptions { r0: 0.022, r1: 0.022, segments: 20 })
+    }
+    m.push_tube(v(-0.78, 1.03, -0.47), v(-0.78, 1.03, 0.47), bloodshot.TubeOptions { r0: 0.022, r1: 0.022, segments: 20 })
+    m
+}
+/// The driver: torso, arms and helmet shell. The visor is a separate mesh.
+fn driver() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let back = v(0.0, 0.0, 1.0)
+    m.push_mesh(soft_box(v(0.24, 0.46, 0.40), 0.9), bloodshot.Transform3D.at(v(-0.46, 0.68, 0.36)).rotated_about(back, 0.18))
+    for q in 0..2u64 {
+        let f = if q == 0 { 1.0f32 } else { -1.0f32 }
+        m.push_mesh(bloodshot.Mesh3D.sphere(0.070, 3), bloodshot.Transform3D.at(v(-0.40, 0.85, 0.36 + 0.180*f)))
+    }
+    m.push_tube(v(-0.47, 0.86, 0.36), v(-0.44, 0.95, 0.36), bloodshot.TubeOptions { r0: 0.055, r1: 0.055, segments: 20 })
+    m
+}
+fn helmet(visor: bool) -> bloodshot.Mesh3D {
+    let ball = bloodshot.Mesh3D.sphere(1.0, 4)
+    let out = bloodshot.Mesh3D { positions: ball.positions.clone(), normals: ball.normals.clone(), uvs: ball.uvs.clone() }
+    let t = 0u64
+    while t + 2 < ball.indices.len() {
+        let c = ball.positions[ball.indices[t].to_u64()]
+        let window = c.x > 0.30 && c.y > -0.20 && c.y < 0.36
+        if window == visor { for i in 0..3u64 { out.indices.push(ball.indices[t + i]) } }
+        t += 3
+    }
+    let k = if visor { 0.990f32 } else { 1.0f32 }
+    for i in 0..out.positions.len() {
+        let p = out.positions[i]
+        let chin = if p.y < -0.2 && p.x > 0.0 { 1.0 + 0.16*p.x } else { 1.0f32 }
+        out.positions[i] = v(-0.41 + 0.148*p.x*chin*k, 1.000 + 0.122*p.y*k, 0.36 + 0.112*p.z*k)
+    }
+    bloodshot.mesh_recompute_normals(mut out)
+    out
+}
+/// Gloved hands at nine and three, in the steering wheel's own frame.
+fn hands() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    for q in 0..2u64 {
+        let f = if q == 0 { 1.0f32 } else { -1.0f32 }
+        m.push_mesh(soft_box(v(0.046, 0.098, 0.060), 0.9), bloodshot.Transform3D.at(v(0.203*f, 0.004, 0.012)))
+        for i in 0..4u64 {
+            let y = 0.040 - 0.0245*i.to_f32(); let r = 0.0118 - 0.0008*i.to_f32()
+            let p = [v(0.216*f, y, 0.018), v(0.213*f, y, -0.014), v(0.187*f, y - 0.001, -0.033), v(0.160*f, y - 0.003, -0.027), v(0.150*f, y - 0.004, -0.008)]
+            for k in 0..4u64 { m.push_tube(p[k], p[k + 1], bloodshot.TubeOptions { r0: r, r1: r*0.97, segments: 16 }); m.push_mesh(bloodshot.Mesh3D.sphere(r*1.03, 1), bloodshot.Transform3D.at(p[k + 1])) }
+        }
+        let th = [v(0.206*f, 0.026, 0.030), v(0.182*f, 0.054, 0.030), v(0.160*f, 0.066, 0.020)]
+        for k in 0..2u64 { m.push_tube(th[k], th[k + 1], bloodshot.TubeOptions { r0: 0.0135, r1: 0.0125, segments: 16 }); m.push_mesh(bloodshot.Mesh3D.sphere(0.0130, 1), bloodshot.Transform3D.at(th[k + 1])) }
+        // Heel of the hand and the cuff: the wrist joint sits inside them, the sleeve comes from the elbow.
+        m.push_tube(v(0.210*f, -0.010, 0.022), v(0.222*f, -0.034, 0.048), bloodshot.TubeOptions { r0: 0.029, r1: 0.031, segments: 24 }); m.push_mesh(bloodshot.Mesh3D.sphere(0.0312, 3), bloodshot.Transform3D.at(v(0.222*f, -0.034, 0.048)))
+        for i in 0..4u64 { let y = 0.040 - 0.0245*i.to_f32(); m.push_mesh(bloodshot.Mesh3D.sphere(0.0128, 2), bloodshot.Transform3D.at(v(0.2185*f, y, 0.0205))) }
+    }
+    m
+}
+/// A stretch of race suit along +Y, one long, rounded at both ends: scaled between two joints.
+fn sleeve(r0: f32, r1: f32) -> bloodshot.Mesh3D {
+    let p: Vec<bloodshot.Profile3D> = []; let n = 40u64
+    for i in 0..(n + 1) { let y = i.to_f32()/n.to_f32(); let e = std.f32.min(y, 1.0 - y); let cap = std.f32.sqrt(clamp(1.0 - (1.0 - clamp(e/0.05, 0.0, 1.0))*(1.0 - clamp(e/0.05, 0.0, 1.0)), 0.0, 1.0)); let fold = 0.0022*std.f32.sin(y*46.0)*std.f32.sin(y*17.0 + 1.0); p.push(pr(std.f32.max(0.0, (mix(r0, r1, y) + fold)*cap), y)) }
+    bloodshot.Mesh3D.lathe(p, 40)
+}
+/// Pen strokes on a 4 x 6 grid: B, L, O, D, V, 1.
+fn letter(n: u64) -> Vec<[f32; 2]> {
+    if n == 0 { return [[0.0, 0.0], [0.0, 6.0], [3.0, 6.0], [4.0, 5.2], [4.0, 4.0], [3.0, 3.1], [0.0, 3.1], [3.0, 3.1], [4.0, 2.2], [4.0, 0.8], [3.0, 0.0], [0.0, 0.0]] }
+    if n == 1 { return [[0.0, 6.0], [0.0, 0.0], [4.0, 0.0]] }
+    if n == 2 { return [[1.0, 0.0], [0.0, 1.0], [0.0, 5.0], [1.0, 6.0], [3.0, 6.0], [4.0, 5.0], [4.0, 1.0], [3.0, 0.0], [1.0, 0.0]] }
+    if n == 3 { return [[0.0, 0.0], [0.0, 6.0], [2.6, 6.0], [4.0, 4.6], [4.0, 1.4], [2.6, 0.0], [0.0, 0.0]] }
+    if n == 4 { return [[0.0, 6.0], [2.0, 0.0], [4.0, 6.0]] }
+    [[1.0, 4.8], [2.2, 6.0], [2.2, 0.0]]
+}
+/// Five raised letters, bent round the sidewall, twice per tyre.
+fn sidewall() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let o = bloodshot.TubeOptions { r0: 0.0021, r1: 0.0021, segments: 8 }
+    for turn in 0..2u64 {
+        for n in 0..5u64 {
+            let pts = letter([0u64, 1u64, 2u64, 2u64, 3u64][n])
+            for k in 0..(pts.len() - 1) {
+                let ends = [v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.0)]
+                for e in 0..2u64 {
+                    let q = pts[k + e]
+                    let a = std.f32.PI*(0.5 + turn.to_f32()) + 0.40 - (n.to_f32()*6.0 + q[0])*0.0270; let r = 0.2905 + q[1]*0.0036
+                    ends[e] = v(r*std.f32.cos(a), r*std.f32.sin(a), 0.1400)
+                }
+                m.push_tube(ends[0], ends[1], o)
+            }
+        }
+    }
+    m
+}
+
+/// Cover a four-cornered region of the shell with a second skin, `lift` above it.
+fn skin(mut m: bloodshot.Mesh3D, whole: bloodshot.Mesh3D, c: [bloodshot.V3; 4], dir: bloodshot.V3,
+             nu: u64, nv: u64, lift: f32, both: bool) {
+    let d = dir.unit()
+    let shell = nearby(whole, c, d)
+    let start = m.positions.len()
+    let hits: Vec<Hit> = []
+    for j in 0..=nv {
+        for i in 0..=nu {
+            let a = i.to_f32() / nu.to_f32(); let b = j.to_f32() / nv.to_f32()
+            let p = c[0].lerp(c[1], a).lerp(c[3].lerp(c[2], a), b)
+            hits.push(cast(shell, p.sub(d.mul(1.5)), d))
+        }
+    }
+    let sides = if both { 2u64 } else { 1u64 }
+    for s in 0..sides {
+        for i in 0..hits.len() {
+            let p = hits[i].p.add(hits[i].n.mul(lift))
+            m.positions.push(if s == 0 { p } else { mirror(p) })
+            m.normals.push(if s == 0 { hits[i].n } else { mirror(hits[i].n) })
+            m.uvs.push(bloodshot.UV3D { u: 0.0, v: 0.0 })
+        }
+        let base = start + s * hits.len()
+        for j in 0..nv {
+            for i in 0..nu {
+                let a = j * (nu + 1) + i
+                let b = a + 1; let e = a + nu + 1; let f = e + 1
+                if !(hits[a].ok && hits[b].ok && hits[e].ok && hits[f].ok) { continue }
+                let n = hits[b].p.sub(hits[a].p).cross(hits[e].p.sub(hits[a].p))
+                let front = (n.dot(hits[a].n) > 0.0) == (s == 0)
+                let order = if front { [a, b, e, e, b, f] } else { [a, e, b, e, f, b] }
+                for k in 0..6u64 { m.indices.push((base + order[k]).to_u32()) }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- wheels (axis +Z, face outward)
+
+fn turned() -> bloodshot.Transform3D {
+    bloodshot.Transform3D { x: v(1.0, 0.0, 0.0), y: v(0.0, 0.0, 1.0), z: v(0.0, -1.0, 0.0) }
+}
+fn lathe_z(path: [bloodshot.Profile3D], segs: u32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    m.push_mesh(bloodshot.Mesh3D.lathe_profile(path, bloodshot.LatheOptions { segments: segs, crease_deg: 32.0 }), turned())
+    m
+}
+
+fn tyre() -> bloodshot.Mesh3D {
+    let p: Vec<bloodshot.Profile3D> = [pr(0.248, -0.122), pr(0.258, -0.131), pr(0.272, -0.137), pr(0.300, -0.140), pr(0.322, -0.136)
+             pr(0.336, -0.126), pr(0.344, -0.110), pr(0.348, -0.090)]
+    let hs = [-0.058f32, -0.019f32, 0.019f32, 0.058f32]
+    for i in 0..4u64 {
+        let h = hs[i]
+        p.push(pr(0.3515, h - 0.0062)); p.push(pr(0.345, h - 0.0045))
+        p.push(pr(0.345, h + 0.0045)); p.push(pr(0.3515, h + 0.0062))
+    }
+    p.push(pr(0.348, 0.090)); p.push(pr(0.344, 0.110)); p.push(pr(0.336, 0.126))
+    p.push(pr(0.3225, 0.1355)); p.push(pr(0.3205, 0.1362)); p.push(pr(0.3185, 0.1385)); p.push(pr(0.3165, 0.1385))
+    p.push(pr(0.300, 0.140)); p.push(pr(0.2805, 0.1385)); p.push(pr(0.279, 0.1400)); p.push(pr(0.2765, 0.1400)); p.push(pr(0.275, 0.1378))
+    p.push(pr(0.266, 0.1355)); p.push(pr(0.258, 0.131)); p.push(pr(0.250, 0.122))
+    lathe_z(p, 160u32)
+}
+
+fn rim() -> bloodshot.Mesh3D {
+    let m = lathe_z([
+        pr(0.242, -0.120), pr(0.254, -0.124), pr(0.254, 0.120), pr(0.2605, 0.1285), pr(0.2600, 0.1325)
+        pr(0.2565, 0.1345), pr(0.2525, 0.1335), pr(0.2490, 0.1290), pr(0.2465, 0.118), pr(0.2425, 0.100), pr(0.236, 0.085)
+        pr(0.229, 0.055), pr(0.229, -0.110), pr(0.242, -0.120)
+    ], 160u32)
+    // Ten slim blades in five pairs, dished from the rim to the hub.
+    for i in 0..5u64 {
+        for s in 0..2u64 {
+            let side = if s == 0 { -1.0f32 } else { 1.0f32 }
+            let a = i.to_f32() * std.f32.TAU / 5.0 + std.f32.PI * 0.5
+            let a0 = a + side * 0.20
+            let a1 = a + side * 0.235
+            let p0 = v(0.044 * std.f32.cos(a0), 0.044 * std.f32.sin(a0), 0.070)
+            let p1 = v(0.2455 * std.f32.cos(a1), 0.2455 * std.f32.sin(a1), 0.107)
+            let y = p1.sub(p0).unit()
+            let x = y.cross(v(0.0, 0.0, 1.0)).unit()
+            let xf = bloodshot.Transform3D { x, y, z: x.cross(y), origin: p0 }
+            let l = p1.distance(p0)
+            let blade = bloodshot.Mesh3D.extrude_polygon([
+                bloodshot.pt2(-0.0150, 0.0), bloodshot.pt2(0.0150, 0.0), bloodshot.pt2(0.0105, l*0.45)
+                bloodshot.pt2(0.0125, l*0.86), bloodshot.pt2(0.0240, l), bloodshot.pt2(-0.0240, l)
+                bloodshot.pt2(-0.0125, l*0.86), bloodshot.pt2(-0.0105, l*0.45)
+            ], [], bloodshot.ExtrudeOptions { depth: 0.030, bevel: 0.0045, bevel_segments: 3u32 })
+            m.push_mesh(blade, xf)
+        }
+    }
+    // Hub, centre-lock nut and cap.
+    m.push_mesh(lathe_z([pr(0.0, 0.040), pr(0.066, 0.040), pr(0.068, 0.046), pr(0.068, 0.078), pr(0.064, 0.085), pr(0.047, 0.087), pr(0.045, 0.084), pr(0.0, 0.084)], 96u32), bloodshot.Transform3D {})
+    m
+}
+
+fn centre_nut() -> bloodshot.Mesh3D {
+    let m = lathe_z([pr(0.0, 0.08), pr(0.036, 0.08), pr(0.036, 0.100), pr(0.0335, 0.104), pr(0.024, 0.104), pr(0.0225, 0.1015), pr(0.0, 0.1015)], 6u32)
+    m.push_mesh(lathe_z([pr(0.0, 0.08), pr(0.0205, 0.08), pr(0.0205, 0.107), pr(0.0185, 0.109), pr(0.0, 0.1095)], 48u32), bloodshot.Transform3D {})
+    // Rim bolts and the valve.
+    let bolt = lathe_z([pr(0.0, 0.0), pr(0.0042, 0.0), pr(0.0042, 0.0042), pr(0.0034, 0.0050), pr(0.0, 0.0050)], 6u32)
+    for i in 0..30u64 {
+        let a = (i.to_f32() + 0.5)*std.f32.TAU/30.0
+        m.push_mesh(bolt, bloodshot.Transform3D.at(v(0.2445*std.f32.cos(a), 0.2445*std.f32.sin(a), 0.112)))
+    }
+    m.push_tube(v(0.0, -0.232, 0.090), v(0.0, -0.226, 0.128), bloodshot.TubeOptions { r0: 0.0042, r1: 0.0038, segments: 14 })
+    m
+}
+
+fn brake() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let up = turned()
+    m.push_mesh(bloodshot.Mesh3D.ring(0.105, 0.198, 0.010, 0.0012, 160), bloodshot.Transform3D { origin: v(0.0, 0.0, 0.022), ..up })
+    m.push_mesh(bloodshot.Mesh3D.ring(0.105, 0.198, 0.010, 0.0012, 160), bloodshot.Transform3D { origin: v(0.0, 0.0, 0.000), ..up })
+    for i in 0..48u64 {
+        let a = i.to_f32() * std.f32.TAU / 48.0
+        let c = std.f32.cos(a); let s = std.f32.sin(a)
+        m.push_box_xform(v(0.085, 0.004, 0.014), bloodshot.Transform3D { x: v(c, s, 0.0), y: v(-s, c, 0.0), z: v(0.0, 0.0, 1.0), origin: v(0.150*c, 0.150*s, 0.011) }, 1.0)
+    }
+    m
+}
+
+/// Cross-drilled holes, as small dark counterbores on the disc face.
+fn drillings() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    for i in 0..24u64 {
+        for k in 0..3u64 {
+            let a = (i.to_f32() + k.to_f32() * 0.33) * std.f32.TAU / 24.0
+            let r = 0.125 + k.to_f32() * 0.026
+            let p = v(r * std.f32.cos(a), r * std.f32.sin(a), 0.0265)
+            m.push_tube(p, p.add(v(0.0, 0.0, 0.0009)), bloodshot.TubeOptions { r0: 0.0036, r1: 0.0036, segments: 14 })
+        }
+    }
+    // Slanted tread cuts between the long grooves.
+    let cut = [uv(0.0, 0.0), uv(1.0, 0.0), uv(1.0, 1.0), uv(0.0, 1.0)]
+    for i in 0..64u64 {
+        for k in 0..5u64 {
+            let h0 = [-0.108f32, -0.050f32, -0.011f32, 0.027f32, 0.066f32][k]; let h1 = [-0.066f32, -0.027f32, 0.011f32, 0.050f32, 0.108f32][k]
+            let lean = if k < 2 { 0.045f32 } else if k == 2 { 0.0 } else { -0.045f32 }
+            let a = (i.to_f32() + 0.37*k.to_f32())*std.f32.TAU/64.0; let b = a + lean; let w = 0.0058f32
+            let ra = if std.f32.abs(h0) > 0.09 { 0.3452f32 } else { 0.3521f32 }; let rb = if std.f32.abs(h1) > 0.09 { 0.3452f32 } else { 0.3521f32 }
+            quad(mut m, v(ra*std.f32.cos(a - w), ra*std.f32.sin(a - w), h0), v(ra*std.f32.cos(a + w), ra*std.f32.sin(a + w), h0), v(rb*std.f32.cos(b + w), rb*std.f32.sin(b + w), h1), v(rb*std.f32.cos(b - w), rb*std.f32.sin(b - w), h1), cut)
+        }
+    }
+    m
+}
+
+fn caliper() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let shell = bloodshot.Mesh3D.arc_shell(bloodshot.ArcShellOptions { r_inner: 0.128, r_outer: 0.214, height: 0.086, start_rad: -0.52, sweep_rad: 1.04, segments: 40 })
+        .beveled(bloodshot.BevelOptions { width: 0.007, segments: 3u32, angle_deg: 40.0 })
+    m.push_mesh(shell, bloodshot.Transform3D { origin: v(0.0, 0.0, 0.011), ..turned() })
+    m
+}
+
+fn liner() -> bloodshot.Mesh3D {
+    // Open black tub behind each wheel.
+    let m = lathe_z([pr(0.0, -0.20), pr(0.300, -0.20), pr(ARCH_R + 0.012, -0.10), pr(ARCH_R + 0.012, 0.030), pr(ARCH_R - 0.006, 0.030), pr(ARCH_R - 0.006, -0.095), pr(0.294, -0.19), pr(0.0, -0.19)], 96u32)
+    // A black screen closes the gap to the body, above the sill only.
+    for i in 0..44u64 {
+        let a = -0.36 + 3.86*i.to_f32()/44.0; let b = -0.36 + 3.86*(i + 1).to_f32()/44.0
+        let lo = ARCH_R - 0.008; let hi = ARCH_R + 0.026
+        let pa = v(lo*std.f32.cos(a), lo*std.f32.sin(a), -0.060); let pb = v(lo*std.f32.cos(b), lo*std.f32.sin(b), -0.060)
+        quad(mut m, pa, v(hi*std.f32.cos(a), hi*std.f32.sin(a), -0.075), v(hi*std.f32.cos(b), hi*std.f32.sin(b), -0.075), pb, [uv(0.0, 0.0), uv(1.0, 0.0), uv(1.0, 1.0), uv(0.0, 1.0)])
+    }
+    m
+}
+
+// ---------------------------------------------------------------- the drive: one clock moves everything
+fn clamp(x: f32, a: f32, b: f32) -> f32 { std.f32.max(a, std.f32.min(b, x)) }
+fn ramp(a: f32, b: f32, x: f32) -> f32 { let t = ui.clamp01((x - a) / (b - a)); t*t*t*(t*(t*6.0 - 15.0) + 10.0) }
+fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+fn rnd(i: u64, k: u64) -> f32 {
+    let x = std.f32.sin((i % 4096).to_f32() * 12.9898 + (k % 64).to_f32() * 78.233 + 1.3) * 4375.8545
+    x - std.f32.floor(x)
+}
+
+fn quad(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3, d: bloodshot.V3, uv: [bloodshot.UV3D; 4]) {
+    let n = b.sub(a).cross(d.sub(a)).unit()
+    let k = m.positions.len().to_u32()
+    let ps = [a, b, c, d]
+    for i in 0..4u64 { m.positions.push(ps[i]); m.normals.push(n); m.uvs.push(uv[i]) }
+    for i in 0..6u64 { m.indices.push(k + [0u32, 1u32, 2u32, 0u32, 2u32, 3u32][i]) }
+}
+fn uv(u: f32, w: f32) -> bloodshot.UV3D { bloodshot.UV3D { u, v: w } }
+
+fn tunnel_ring() -> Vec<bloodshot.V3> {
+    let r: Vec<bloodshot.V3> = [v(0.0, 0.0, 7.3), v(0.0, 1.2, 7.3), v(0.0, 2.6, 7.25), v(0.0, 3.6, 7.0)]
+    for i in 1..12u64 {
+        let a = i.to_f32() / 12.0 * std.f32.PI
+        r.push(v(0.0, 3.6 + 2.5*std.f32.sin(a), 7.0*std.f32.cos(a)))
+    }
+    r.push(v(0.0, 3.6, -7.0)); r.push(v(0.0, 2.6, -7.25)); r.push(v(0.0, 1.2, -7.3)); r.push(v(0.0, 0.0, -7.3))
+    r
+}
+fn strips(length: f32, wide: f32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    m.push_beveled_box(v(length, 0.05, wide), 0.012, 2, bloodshot.Transform3D {})
+    m
+}
+
+fn block(i: u64) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let w = 15.0 + 3.0*(i % 3).to_f32(); let h = 15.0 + 9.0*((i * 5) % 6).to_f32(); let d = 12.0f32
+    let k = 1.0/20.0f32
+    quad(mut m, v(-w*0.5, 0.0, 0.0), v(w*0.5, 0.0, 0.0), v(w*0.5, h, 0.0), v(-w*0.5, h, 0.0), [uv(0.0, 0.0), uv(w*k, 0.0), uv(w*k, h*k), uv(0.0, h*k)])
+    quad(mut m, v(-w*0.5, 0.0, -d), v(-w*0.5, 0.0, 0.0), v(-w*0.5, h, 0.0), v(-w*0.5, h, -d), [uv(0.5, 0.0), uv(0.5 + d*k, 0.0), uv(0.5 + d*k, h*k), uv(0.5, h*k)])
+    quad(mut m, v(w*0.5, 0.0, 0.0), v(w*0.5, 0.0, -d), v(w*0.5, h, -d), v(w*0.5, h, 0.0), [uv(0.2, 0.0), uv(0.2 + d*k, 0.0), uv(0.2 + d*k, h*k), uv(0.2, h*k)])
+    // Floor bands, piers, a cornice and a shopfront, so the lamps have something to catch.
+    let floors = (h/2.5).to_u64()
+    for f in 1..floors {
+        let y = f.to_f32()*2.5
+        let deep = if f == 1 { 0.55f32 } else { 0.13f32 }
+        m.push_box(v(-w*0.5 - deep, y - 0.17, -d), v(w*0.5 + deep, y + 0.17, deep), 0.05)
+    }
+    m.push_box(v(-w*0.5 - 0.4, h - 0.3, -d), v(w*0.5 + 0.4, h + 0.5, 0.4), 0.05)
+    let piers = (w/5.0).to_u64()
+    for p in 0..=piers {
+        let x = -w*0.5 + p.to_f32()*w/piers.to_f32()
+        m.push_box(v(x - 0.22, 0.0, 0.0), v(x + 0.22, h, 0.26), 0.05)
+    }
+    for p in 0..=2u64 {
+        let z = -d*p.to_f32()/2.0
+        m.push_box(v(-w*0.5 - 0.26, 0.0, z - 0.22), v(-w*0.5, h, z + 0.22), 0.05)
+        m.push_box(v(w*0.5, 0.0, z - 0.22), v(w*0.5 + 0.26, h, z + 0.22), 0.05)
+    }
+    m
+}
+fn windows(seed: u64) -> bloodshot.Color2D {
+    let c = bloodshot.Color2D.zeros(512u32, 512u32)
+    for j in 0..8u64 {
+        for i in 0..8u64 {
+            let a = rnd(i + j*8, seed); let b = rnd(i + j*8, seed + 9)
+            if a > 0.36 { continue }
+            let tint = if b < 0.62 { v(1.0, 0.72, 0.42) } else if b < 0.9 { v(0.75, 0.88, 1.0) } else { v(0.35, 0.65, 1.0) }
+            let level = 0.25 + 0.75*rnd(i + j*8, seed + 21)
+            for y in 0..34u64 {
+                for x in 0..44u64 {
+                    if x == 21 || x == 22 { continue }
+                    let shade = level * (0.55 + 0.45 * y.to_f32()/34.0) * (0.8 + 0.2*rnd(x/6 + i*7, seed + 3))
+                    c.set((i*64 + 10 + x).to_u32(), (j*64 + 14 + y).to_u32(), bloodshot.Rgba2D { r: tint.x*shade, g: tint.y*shade, b: tint.z*shade, a: 1.0 })
+                }
+            }
+        }
+    }
+    c
+}
+fn lamp_post() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    m.push_tube(v(0.0, 0.0, 0.0), v(0.0, 6.6, 0.0), bloodshot.TubeOptions { r0: 0.085, r1: 0.05, segments: 20 })
+    m.push_tube(v(0.0, 6.55, 0.0), v(0.0, 6.95, -1.7), bloodshot.TubeOptions { r0: 0.045, r1: 0.035, segments: 16 })
+    m.push_beveled_box(v(0.34, 0.09, 0.80), 0.03, 3, bloodshot.Transform3D.at(v(0.0, 6.98, -2.0)))
+    m
+}
+
+/// Falling water in a 12 x 6 x 12 m tile. Shutter blur turns each drop into a streak.
+fn rain(count: u64) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    for i in 0..count {
+        let p = v(12.0*rnd(i, 1 + i/4096), 6.0*rnd(i, 2 + i/4096), 12.0*rnd(i, 3 + i/4096) - 6.0)
+        let r = 0.0011 + 0.0012*rnd(i, 4)
+        m.push_tube(p, p.add(v(0.0, 0.03, 0.0)), bloodshot.TubeOptions { r0: r, r1: r*0.6, segments: 4, cap: false })
+    }
+    m
+}
+/// Unit-age launch velocities of water off a tyre. Scaling by age flies the whole cloud.
+fn spray(seed: u64) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let ball = bloodshot.Mesh3D.octahedron(1.0)
+    for i in 0..1500u64 {
+        let a = rnd(i, seed); let b = rnd(i, seed + 11); let c = rnd(i, seed + 23); let d = rnd(i, seed + 31)
+        let p = v(3.0 + 11.0*a, 0.2 + 6.4*b*b + 0.9*d, (c - 0.5)*(1.6 + 4.2*b))
+        let r = 0.010 + 0.030*d*d
+        m.push_mesh(ball, bloodshot.Transform3D { x: v(r, 0.0, 0.0), y: v(0.0, r, 0.0), z: v(0.0, 0.0, r), origin: p })
+    }
+    m
+}
+/// One ragged burst of fire, one metre long, blowing towards -x.
+fn blaze(seed: u64) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let ball = bloodshot.Mesh3D.icosphere(1.0, 2u32)
+    for i in 0..26u64 {
+        let a = rnd(i, seed); let turn = 6.2832*rnd(i, seed + 5); let far = 0.16*a*a + 0.02; let long = 0.10 + 0.22*rnd(i, seed + 9); let thick = 0.020 + 0.050*(1.0 - a)*rnd(i, seed + 13)
+        let out = v(-1.0, 0.45*std.f32.cos(turn), 0.45*std.f32.sin(turn)).unit(); let side = out.cross(v(0.0, 1.0, 0.0)).unit(); let up = side.cross(out)
+        m.push_mesh(ball, bloodshot.Transform3D { x: out.mul(long), y: up.mul(thick), z: side.mul(thick*0.7), origin: v(-0.85*a - 0.06, far*std.f32.cos(turn), far*std.f32.sin(turn)) })
+    }
+    m
+}
+/// The burning drops that fly out with it.
+fn embers(seed: u64) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let bit = bloodshot.Mesh3D.octahedron(1.0)
+    for i in 0..70u64 {
+        let a = rnd(i, seed + 21); let turn = 6.2832*rnd(i, seed + 25); let far = (0.10 + 0.34*a)*rnd(i, seed + 29); let r = 0.004 + 0.007*rnd(i, seed + 33)
+        m.push_mesh(bit, bloodshot.Transform3D { x: v(r*5.0, 0.0, 0.0), y: v(0.0, r, 0.0), z: v(0.0, 0.0, r), origin: v(-0.3 - 1.1*a, far*std.f32.cos(turn), far*std.f32.sin(turn)) })
+    }
+    m
+}
+/// Beads standing on the bodywork.
+fn beads(shell: bloodshot.Mesh3D, count: u64, seed: u64, big: f32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let ball = bloodshot.Mesh3D.icosphere(1.0, 1u32)
+    let faces = shell.indices.len() / 3
+    let made = 0u64
+    for i in 0..count*4 {
+        if made >= count { break }
+        let f = ((rnd(i, seed) + rnd(i, seed + 5) / 4096.0) * faces.to_f32()).to_u64() % faces
+        let a = shell.positions[shell.indices[f*3].to_u64()]; let b = shell.positions[shell.indices[f*3 + 1].to_u64()]; let c = shell.positions[shell.indices[f*3 + 2].to_u64()]
+        let n = b.sub(a).cross(c.sub(a)).unit()
+        if n.y < 0.12 || a.y < 0.35 { continue }
+        let p = a.lerp(b, rnd(i, seed + 7)).lerp(c, rnd(i, seed + 8)*0.5)
+        let r = big * (0.35 + 0.65*rnd(i, seed + 9)*rnd(i, seed + 10))
+        let t = bloodshot.Transform3D.align_y(p.add(n.mul(r*0.12)), n)
+        m.push_mesh(ball, bloodshot.Transform3D { x: t.x.mul(r), y: t.y.mul(r*0.45), z: t.z.mul(r), origin: t.origin })
+        made += 1
+    }
+    m
+}
+
+// ---------------------------------------------------------------- cockpit
+
+@derive(Copy)
+struct Cockpit {
+    trim: bloodshot.MeshId, leather: bloodshot.MeshId, wheel: bloodshot.MeshId, metal: bloodshot.MeshId, glass: bloodshot.MeshId
+    tick: bloodshot.MeshId, seg: bloodshot.MeshId, drops: bloodshot.MeshId, runs: bloodshot.MeshId, glow: bloodshot.MeshId, accent: bloodshot.MeshId, line: bloodshot.MeshId, back: bloodshot.MeshId
+}
+fn soft_box(size: bloodshot.V3, sharp: f32) -> bloodshot.Mesh3D {
+    let q = bloodshot.QuadMesh.box(size)
+    for i in 0..q.quads.len() { for k in 0..4u64 { q.crease(q.quads[i][k], q.quads[i][(k + 1) % 4], sharp) } }
+    q.subdivide(4u32).to_mesh(180.0)
+}
+fn windscreen(u: f32, w: f32) -> bloodshot.V3 {
+    // u across, w from the cowl to the header; bowed like the real glass.
+    let z = (u - 0.5) * mix(1.24, 1.04, w)
+    v(mix(1.13, 0.30, w) - 0.16*z*z*2.0, mix(0.79, 1.155, w) - 0.05*z*z + 0.05*w*(1.0 - w), z)
+}
+/// The body with its closed top taken off between the doors, for shots from the driver's seat.
+fn open_top(m: bloodshot.Mesh3D) -> bloodshot.Mesh3D {
+    let out = bloodshot.Mesh3D { positions: m.positions.clone(), normals: m.normals.clone(), uvs: m.uvs.clone() }
+    let t = 0u64
+    while t + 2 < m.indices.len() {
+        let k = m.indices[t].to_u64(); let p = m.positions[k]
+        let hole = ((std.f32.abs(p.z) < 0.77 && p.x > -1.35 && p.x < 0.97) || (std.f32.abs(p.z) < 0.46 && p.x > -1.80 && p.x < 0.0)) && m.normals[k].y > 0.3 && p.y > 0.6
+        if !hole { for i in 0..3u64 { out.indices.push(m.indices[t + i]) } }
+        t += 3
+    }
+    out
+}
+/// Cabin floor, door cards, headliner and roof rails.
+fn tub() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    m.push_box(v(-1.4, 0.24, -0.80), v(1.0, 0.28, 0.80), 1.0)
+    m.push_box(v(0.96, 0.24, -0.80), v(1.0, 0.80, 0.80), 1.0)
+    m.push_box(v(-1.4, 0.24, 0.735), v(0.98, 0.80, 0.80), 1.0)
+    m.push_box(v(-1.4, 0.24, -0.80), v(0.98, 0.80, -0.735), 1.0)
+    m.push_mesh(soft_box(v(1.45, 0.05, 1.12), 1.4), bloodshot.Transform3D.at(v(-0.48, 1.185, 0.0)))
+    for s in 0..2u64 {
+        let f = if s == 0 { 1.0f32 } else { -1.0f32 }
+        let path = [windscreen(0.5 + 0.5*f, 0.97), v(0.10, 1.165, 0.545*f), v(-0.35, 1.160, 0.56*f), v(-0.80, 1.10, 0.55*f)]
+        for i in 0..3u64 { m.push_tube(path[i], path[i + 1], bloodshot.TubeOptions { r0: 0.036, r1: 0.036, segments: 20 }) }
+        m.push_tube(v(-0.52, 0.80, 0.76*f), v(-0.50, 1.15, 0.56*f), bloodshot.TubeOptions { r0: 0.05, r1: 0.04, segments: 20 })
+        m.push_mesh(bloodshot.Mesh3D.sphere(0.0365, 2), bloodshot.Transform3D.at(path[0]))
+    }
+    m
+}
+fn cockpit(mut g: bloodshot.Geometry3D) -> Cockpit {
+    let trim = bloodshot.Mesh3D {}
+    let leather = bloodshot.Mesh3D {}
+    let o = bloodshot.Transform3D {}
+    leather.push_mesh(soft_box(v(0.46, 0.20, 1.50), 2.0), bloodshot.Transform3D.at(v(0.945, 0.750, 0.0)).rotated_about(v(0.0, 0.0, 1.0), -0.05))
+    leather.push_mesh(soft_box(v(0.20, 0.040, 0.43), 1.6), bloodshot.Transform3D.at(v(0.690, 0.922, 0.36)))
+    trim.push_mesh(soft_box(v(0.05, 0.15, 0.40), 2.4), bloodshot.Transform3D.at(v(0.70, 0.835, 0.36)))
+    trim.push_mesh(soft_box(v(0.030, 0.17, 0.30), 2.6), bloodshot.Transform3D.at(v(0.60, 0.800, -0.07)).rotated_about(v(0.0, 0.0, 1.0), -0.22))
+    for s in 0..2u64 {
+        let f = if s == 0 { 1.0f32 } else { -1.0f32 }
+        for i in 0..14u64 {
+            let a = windscreen(0.5 + 0.5*f, i.to_f32()/14.0); let b = windscreen(0.5 + 0.5*f, (i + 1).to_f32()/14.0)
+            leather.push_tube(a, b, bloodshot.TubeOptions { r0: 0.034, r1: 0.034, segments: 20 })
+        }
+        leather.push_mesh(soft_box(v(1.5, 0.09, 0.10), 1.6), bloodshot.Transform3D.at(v(0.10, 0.80, 0.80*f)))
+    }
+    leather.push_mesh(soft_box(v(0.16, 0.07, 1.16), 1.6), bloodshot.Transform3D.at(v(0.27, 1.175, 0.0)))
+    trim.push_mesh(soft_box(v(0.028, 0.062, 0.215), 1.8), bloodshot.Transform3D.at(v(0.42, 1.075, 0.02)).rotated_about(v(0.0, 1.0, 0.0), 0.25))
+    trim.push_tube(v(0.43, 1.09, 0.02), v(0.46, 1.135, 0.0), bloodshot.TubeOptions { r0: 0.011, r1: 0.011, segments: 14 })
+
+    // Flat-bottomed wheel in its own frame: rim in XY, axis +Z toward the driver.
+    let rim = bloodshot.Mesh3D {}
+    rim.push_mesh(bloodshot.mesh_torus(0.172, 0.0165, 128, 28), turned())
+    for i in 0..rim.positions.len() {
+        let p = rim.positions[i]
+        if p.y < -0.125 { rim.positions[i] = v(p.x, -0.125 + (p.y + 0.125)*0.36, p.z) }
+    }
+    bloodshot.mesh_recompute_normals(mut rim)
+    rim.push_mesh(lathe_z([pr(0.0, -0.045), pr(0.050, -0.045), pr(0.056, -0.020), pr(0.054, 0.004), pr(0.046, 0.012), pr(0.0, 0.016)], 96u32), bloodshot.Transform3D.at(v(0.0, -0.002, 0.0)))
+    let metal = bloodshot.Mesh3D {}
+    metal.push_mesh(bloodshot.mesh_torus(0.0555, 0.0022, 96, 14), bloodshot.Transform3D { origin: v(0.0, -0.002, 0.002), ..turned() })
+    let accent = bloodshot.Mesh3D {}
+    accent.push_box(v(-0.0075, 0.153, -0.0172), v(0.0075, 0.191, 0.0172), 1.0)
+    let line = bloodshot.Mesh3D {}
+    line.push_tube(v(0.712, 0.735, -0.68), v(0.712, 0.735, 0.70), bloodshot.TubeOptions { r0: 0.0028, r1: 0.0028, segments: 10 })
+    for s in 0..2u64 {
+        let f = if s == 0 { 1.0f32 } else { -1.0f32 }
+        line.push_tube(v(0.66, 0.735, 0.728*f), v(-0.60, 0.735, 0.728*f), bloodshot.TubeOptions { r0: 0.0028, r1: 0.0028, segments: 10 })
+    }
+    let back = bloodshot.Mesh3D {}
+    back.push_mesh(soft_box(v(0.003, 0.050, 0.200), 2.4), bloodshot.Transform3D.at(v(0.4050, 1.075, 0.0235)).rotated_about(v(0.0, 1.0, 0.0), 0.25))
+    for s in 0..2u64 {
+        let f = if s == 0 { 1.0f32 } else { -1.0f32 }
+        metal.push_mesh(soft_box(v(0.105, 0.030, 0.012), 2.6), bloodshot.Transform3D.at(v(0.108*f, 0.012, -0.006)))
+        metal.push_mesh(soft_box(v(0.024, 0.085, 0.012), 2.6), bloodshot.Transform3D.at(v(0.024*f, -0.092, -0.008)))
+        metal.push_mesh(soft_box(v(0.030, 0.130, 0.006), 2.6), bloodshot.Transform3D.at(v(0.118*f, 0.045, -0.050)))
+    }
+    let glass = bloodshot.Mesh3D {}
+    glass.push_mesh(soft_box(v(0.008, 0.118, 0.352), 3.0), bloodshot.Transform3D.at(v(0.668, 0.843, 0.36)))
+    glass.push_mesh(soft_box(v(0.008, 0.140, 0.262), 3.0), bloodshot.Transform3D.at(v(0.578, 0.803, -0.07)).rotated_about(v(0.0, 0.0, 1.0), -0.22))
+    let glow = bloodshot.Mesh3D {}
+    for i in 0..5u64 {
+        let w = [0.20f32, 0.15f32, 0.18f32, 0.09f32, 0.13f32][i]
+        glow.push_box_xform(v(0.002, 0.0045, w), bloodshot.Transform3D.at(v(0.5715 + 0.0052*i.to_f32(), 0.848 - 0.0235*i.to_f32(), -0.07 + 0.10 - w*0.5)).rotated_about(v(0.0, 0.0, 1.0), -0.22), 1.0)
+    }
+    // Rain on the outside of the screen.
+    let ball = bloodshot.Mesh3D.icosphere(1.0, 2u32)
+    let drops = bloodshot.Mesh3D {}; let runs = bloodshot.Mesh3D {}
+    for i in 0..520u64 {
+        let a = rnd(i, 40); let b = rnd(i, 41)
+        let p = windscreen(a, b); let n = windscreen(a + 0.01, b).sub(p).cross(windscreen(a, b + 0.01).sub(p)).unit()
+        let r = 0.0011 + 0.0034*rnd(i, 42)*rnd(i, 43)
+        let t = bloodshot.Transform3D.align_y(p, n)
+        let long = if i % 6 == 0 { 2.8f32 } else { 1.0f32 }
+        let along = windscreen(a, b + 0.01).sub(p).unit()
+        let xf = bloodshot.Transform3D { x: along.mul(r*long), y: n.mul(r*0.5), z: along.cross(n).mul(r), origin: t.origin }
+        if i % 6 == 0 { runs.push_mesh(ball, xf) } else { drops.push_mesh(ball, xf) }
+    }
+    let _ = o
+    let tick = bloodshot.Mesh3D {}; tick.push_box(v(-0.001, -0.5, -0.5), v(0.001, 0.5, 0.5), 1.0)
+    Cockpit {
+        trim: g.add_named("cockpit trim", trim), leather: g.add_named("cockpit leather", leather), wheel: g.add_named("cockpit wheel", rim), metal: g.add_named("cockpit metal", metal), glass: g.add_named("cockpit glass", glass), glow: g.add_named("cockpit glow", glow)
+        tick: g.add_named("cockpit tick", tick.clone()), seg: g.add_named("cockpit seg", tick), drops: g.add_named("cockpit drops", drops), runs: g.add_named("cockpit runs", runs), accent: g.add_named("cockpit accent", accent), line: g.add_named("cockpit line", line), back: g.add_named("cockpit back", back)
+    }
+}
+
+// ---------------------------------------------------------------- film
+
+
+/// The cabin skin behind the seats is the engine cover: one half of the split keeps it, the other leaves it out.
+fn rear_part(m: bloodshot.Mesh3D, keep: bool) -> bloodshot.Mesh3D {
+    let out = bloodshot.Mesh3D { positions: m.positions.clone(), normals: m.normals.clone(), uvs: m.uvs.clone() }
+    let t = 0u64
+    while t + 2 < m.indices.len() {
+        let p = m.positions[m.indices[t].to_u64()]
+        if (p.x < -0.86) == keep { for i in 0..3u64 { out.indices.push(m.indices[t + i]) } }
+        t += 3
+    }
+    out
+}
+
+@derive(Copy)
+struct Car {
+    pit: Cockpit, beads: bloodshot.MeshId, dew: bloodshot.MeshId, open: bloodshot.MeshId, cover: bloodshot.MeshId, slats: bloodshot.MeshId
+    body: bloodshot.MeshId, cabin: bloodshot.MeshId, gaps: bloodshot.MeshId, dark: bloodshot.MeshId, carbon: bloodshot.MeshId, drl: bloodshot.MeshId, tail: bloodshot.MeshId, tyre: bloodshot.MeshId, rim: bloodshot.MeshId, nut: bloodshot.MeshId, disc: bloodshot.MeshId, holes: bloodshot.MeshId, caliper: bloodshot.MeshId, liner: bloodshot.MeshId, mirror: bloodshot.MeshId, pipes: bloodshot.MeshId, lens: bloodshot.MeshId, card: bloodshot.MeshId, silver: bloodshot.MeshId, tub: bloodshot.MeshId, pane: bloodshot.MeshId, frame: bloodshot.MeshId, inner: bloodshot.MeshId, driver: bloodshot.MeshId, helmet: bloodshot.MeshId, visor: bloodshot.MeshId, hands: bloodshot.MeshId, sleeve: bloodshot.MeshId, joint: bloodshot.MeshId, amber: bloodshot.MeshId, tag: bloodshot.MeshId, ink: bloodshot.MeshId, letters: bloodshot.MeshId
+}
+
+fn build_car(mut g: bloodshot.Geometry3D) -> Car fails { bloodshot.Error } {
+    let cage = body_cage()
+    let shell = press(cage.subdivide(4u32).to_mesh(180.0))
+    let body = cut_arches(press(cage.subdivide(5u32).to_mesh(180.0)))
+    let cab = cabin_cage()
+    let house = cab.subdivide(3u32).to_mesh(180.0)
+    let side = v(0.0, 0.0, -1.0); let down = v(0.0, -1.0, 0.0); let back = v(-1.0, 0.0, 0.0); let fore = v(1.0, 0.0, 0.0)
+
+    let gaps = bloodshot.Mesh3D {}
+    // Door, sill, bonnet, bumper and rear quarter shut lines.
+    seam(mut gaps, body, [v(0.70, 0.735, 0.9), v(0.735, 0.60, 0.9), v(0.725, 0.40, 0.9), v(0.69, 0.27, 0.9), v(0.62, 0.228, 0.9), v(0.2, 0.225, 0.9), v(-0.20, 0.228, 0.9), v(-0.30, 0.262, 0.9), v(-0.41, 0.42, 0.9), v(-0.49, 0.60, 0.9), v(-0.50, 0.76, 0.9)], side, 0.0046, true)
+    seam(mut gaps, body, [v(1.93, 0.8, 0.0), v(1.90, 0.8, 0.35), v(1.78, 0.8, 0.60), v(1.35, 0.8, 0.66), v(1.02, 0.8, 0.68)], down, 0.0046, true)
+    seam(mut gaps, body, [v(1.72, 0.48, 0.9), v(1.86, 0.52, 0.9), v(1.95, 0.60, 0.9)], side, 0.0046, true)
+    seam(mut gaps, body, [v(-1.71, 0.42, 0.9), v(-1.95, 0.46, 0.9), v(-2.08, 0.60, 0.9), v(-2.10, 0.80, 0.9)], side, 0.0046, true)
+    bead(mut gaps, house, [v(0.74, 1.4, 0.58), v(0.30, 1.4, 0.552), v(-0.25, 1.4, 0.555), v(-0.85, 1.4, 0.53), v(-1.45, 1.4, 0.40)], down, 0.0030, 0.0, true)
+    bead(mut gaps, house, [v(0.30, 1.4, 0.0), v(0.28, 1.4, 0.30), v(0.20, 1.4, 0.56)], down, 0.0030, 0.0, true)
+    bead(mut gaps, house, [v(-0.52, 0.80, 0.9), v(-0.50, 0.95, 0.9), v(-0.46, 1.12, 0.9)], side, 0.0045, 0.0, true)
+
+    // Fuel flap, and the pull of each door.
+    let ring: Vec<bloodshot.V3> = []
+    for i in 0..25u64 { let a = i.to_f32()*std.f32.TAU/24.0; ring.push(v(-1.06 + 0.075*std.f32.cos(a), 0.770 + 0.060*std.f32.sin(a), 0.9)) }
+    seam(mut gaps, body, ring.view_of(), side, 0.0036, false)
+
+    let dark = bloodshot.Mesh3D {}
+    skin(mut dark, body, [v(-0.42, 0.668, 0.9), v(-0.27, 0.668, 0.9), v(-0.27, 0.696, 0.9), v(-0.42, 0.700, 0.9)], side, 24, 8, 0.0008, true)
+    // Black linings on the floors of the pressed vents.
+    let all = pockets()
+    for k in 0..all.len() {
+        let twin = k == 1 || k == 2 || k == 3
+        skin(mut dark, shell, all[k].floor(), all[k].dir, 90, 30, 0.0025, twin)
+    }
+
+    let carbon = bloodshot.Mesh3D {}
+    honey(mut carbon, shell, all[0], 0.0155, 0.0017, false)
+    honey(mut carbon, shell, all[1], 0.0155, 0.0017, true)
+    honey(mut carbon, shell, all[5], 0.0180, 0.0020, false)
+    let flat = bloodshot.Transform3D { x: v(1.0, 0.0, 0.0), y: v(0.0, 0.0, -1.0), z: v(0.0, 1.0, 0.0), origin: v(0.0, 0.112, 0.0) }
+    let blade = bloodshot.ExtrudeOptions { depth: 0.016, bevel: 0.003, bevel_segments: 2u32 }
+    carbon.push_mesh(bloodshot.Mesh3D.extrude_polygon([
+        bloodshot.pt2(1.75, -0.93), bloodshot.pt2(2.02, -0.87), bloodshot.pt2(2.22, -0.68), bloodshot.pt2(2.30, -0.40), bloodshot.pt2(2.32, 0.0)
+        bloodshot.pt2(2.30, 0.40), bloodshot.pt2(2.22, 0.68), bloodshot.pt2(2.02, 0.87), bloodshot.pt2(1.75, 0.93), bloodshot.pt2(1.70, 0.5), bloodshot.pt2(1.70, -0.5)
+    ], [], blade), flat)
+    for s in 0..2u64 {
+        let z = if s == 0 { 1.0f32 } else { -1.0f32 }
+        carbon.push_beveled_box(v(1.92, 0.030, 0.10), 0.006, 3, bloodshot.Transform3D.at(v(0.0, 0.112, 0.915 * z)))
+    }
+    for i in 0..7u64 {
+        carbon.push_beveled_box(v(0.46, 0.20, 0.012), 0.004, 2, bloodshot.Transform3D.at(v(-2.06, 0.235, -0.60 + 0.20 * i.to_f32())))
+    }
+    // Wing on two swan necks, with end plates.
+    let foil: Vec<bloodshot.Point2> = []
+    for i in 0..=24u64 { let u = i.to_f32()/24.0; foil.push(bloodshot.pt2(-0.27*u, 0.008 + 0.052*std.f32.sqrt(u)*(1.0 - u) + 0.050*u*u)) }
+    for i in 0..24u64 { let u = 1.0 - (i.to_f32() + 0.5)/24.0; foil.push(bloodshot.pt2(-0.27*u, -0.004 - 0.016*std.f32.sqrt(u)*(1.0 - u) + 0.046*u*u)) }
+    let span = bloodshot.Mesh3D.extrude_polygon(foil.view_of(), [], bloodshot.ExtrudeOptions { depth: 1.46, bevel: 0.0012, bevel_segments: 1u32 })
+    let mid = v(0.0, 0.0, 0.0)
+    for i in 0..span.positions.len() { mid = mid.add(span.positions[i].mul(1.0/span.positions.len().to_f32())) }
+    carbon.push_mesh(span, bloodshot.Transform3D.at(v(-1.94, 1.055, -mid.z)))
+    for q in 0..2u64 {
+        let f = if q == 0 { 1.0f32 } else { -1.0f32 }
+        carbon.push_beveled_box(v(0.31, 0.115, 0.009), 0.003, 2, bloodshot.Transform3D.at(v(-2.075, 1.068, 0.737*f)))
+        carbon.push_tube(v(-1.90, 0.885, 0.42*f), v(-1.93, 1.075, 0.42*f), bloodshot.TubeOptions { r0: 0.013, r1: 0.011, segments: 16 })
+        carbon.push_tube(v(-1.93, 1.075, 0.42*f), v(-2.05, 1.090, 0.42*f), bloodshot.TubeOptions { r0: 0.011, r1: 0.008, segments: 16 })
+        // Dive planes ahead of the front wheels.
+        for k in 0..2u64 {
+            let h = cast(body, v(1.86 - 0.05*k.to_f32(), 0.255 + 0.115*k.to_f32(), 2.0), side)
+            if h.ok { carbon.push_mesh(soft_box(v(0.23, 0.010, 0.11), 2.4), bloodshot.Transform3D.at(v(h.p.x, h.p.y, (h.p.z + 0.020)*f)).rotated_about(v(0.0, 0.0, 1.0), -0.26)) }
+        }
+    }
+    // Parked wiper.
+    bead(mut carbon, house, [v(1.135, 1.4, -0.34), v(1.125, 1.4, -0.05), v(1.075, 1.4, 0.30)], down, 0.0050, 0.008, false)
+    bead(mut carbon, house, [v(1.165, 1.4, 0.02), v(1.120, 1.4, 0.06), v(1.080, 1.4, 0.12)], down, 0.0075, 0.014, false)
+    carbon.push_beveled_box(v(0.42, 0.018, 1.36), 0.006, 2, bloodshot.Transform3D.at(v(-2.06, 0.335, 0.0)))
+
+    let louvres = bloodshot.Mesh3D {}
+    // Slats across the intakes and louvres over the engine.
+    for i in 0..3u64 {
+        let y = 0.225 + 0.040 * i.to_f32()
+        carbon.push_beveled_box(v(0.05, 0.007, 0.74), 0.002, 2, bloodshot.Transform3D.at(v(2.185 - 0.012 * i.to_f32(), y, 0.0)))
+    }
+    for i in 0..6u64 {
+        let x = -0.98 - 0.125 * i.to_f32()
+        let h = cast(house, v(x, 2.0, 0.0), down)
+        if h.ok { louvres.push_beveled_box(v(0.085, 0.010, 0.74 - 0.085 * i.to_f32()), 0.003, 2, bloodshot.Transform3D { origin: h.p.add(v(0.0, 0.012, 0.0)), ..bloodshot.Transform3D {} }) }
+    }
+
+    let drl = bloodshot.Mesh3D {}
+    bead(mut drl, shell, [v(2.03, 0.548, 0.480), v(2.02, 0.566, 0.60), v(2.00, 0.585, 0.692), v(1.94, 0.622, 0.735), v(1.83, 0.682, 0.795)], v(-0.8, -0.6, 0.0), 0.0055, 0.004, true)
+    let lens = bloodshot.Mesh3D {}
+    let aim = v(-0.8, -0.6, 0.0)
+    for i in 0..3u64 {
+        let u = i.to_f32() / 2.0
+        let h = cast(shell, v(1.975, 0.585, 0.590).lerp(v(1.905, 0.643, 0.700), u).sub(aim.mul(1.5)), aim)
+        if !h.ok { continue }
+        for q in 0..2u64 {
+            let f = if q == 0 { 1.0f32 } else { -1.0f32 }
+            let c = v(h.p.x, h.p.y, h.p.z * f)
+            lens.push_mesh(bloodshot.Mesh3D.sphere(0.0125, 2), bloodshot.Transform3D.at(c.add(v(0.004, 0.002, 0.0))))
+            carbon.push_mesh(bloodshot.Mesh3D.ring(0.0135, 0.0175, 0.022, 0.001, 40), bloodshot.Transform3D.align_y(c.add(v(0.006, 0.002, 0.0)), v(1.0, 0.12, 0.0)))
+        }
+    }
+    let tail = bloodshot.Mesh3D {}
+    bead(mut tail, shell, [v(-2.3, 0.762, 0.765), v(-2.3, 0.762, 0.4), v(-2.3, 0.762, 0.0), v(-2.3, 0.762, -0.4), v(-2.3, 0.762, -0.765)], fore, 0.0070, 0.005, false)
+
+    // Seven red blades at each end of the bar, and a rain lamp in the diffuser.
+    for i in 0..7u64 {
+        let h = cast(shell, v(-3.0, 0.762, 0.735 - 0.026*i.to_f32()), v(1.0, 0.0, 0.0))
+        if !h.ok { continue }
+        for q in 0..2u64 { tail.push_beveled_box(v(0.010, 0.066 - 0.004*i.to_f32(), 0.0075), 0.002, 1, bloodshot.Transform3D.at(v(h.p.x - 0.004, h.p.y, h.p.z*(if q == 0 { 1.0f32 } else { -1.0f32 })))) }
+    }
+    tail.push_beveled_box(v(0.012, 0.050, 0.075), 0.003, 1, bloodshot.Transform3D.at(v(-2.292, 0.262, 0.0)))
+    let amber = bloodshot.Mesh3D {}
+    bead(mut amber, body, [v(1.80, 0.455, 0.9), v(1.86, 0.462, 0.9), v(1.92, 0.475, 0.9)], side, 0.0050, 0.001, true)
+    for q in 0..2u64 { let f = if q == 0 { 1.0f32 } else { -1.0f32 }; amber.push_tube(v(0.668, 0.905, 0.900*f), v(0.660, 0.905, 1.035*f), bloodshot.TubeOptions { r0: 0.0035, r1: 0.0035, segments: 10 }) }
+    // Number plate, square to the road behind the tail panel.
+    let tag = bloodshot.Mesh3D {}
+    let ph = cast(shell, v(-3.0, 0.655, 0.0), v(1.0, 0.0, 0.0))
+    let px = ph.p.x - 0.012
+    quad(mut tag, v(px, 0.614, -0.205), v(px, 0.614, 0.205), v(px, 0.697, 0.205), v(px, 0.697, -0.205), [uv(0.0, 0.0), uv(1.0, 0.0), uv(1.0, 1.0), uv(0.0, 1.0)])
+    carbon.push_beveled_box(v(0.012, 0.095, 0.424), 0.004, 2, bloodshot.Transform3D.at(v(px + 0.0075, 0.6555, 0.0)))
+    let ink = bloodshot.Mesh3D {}
+    for n in 0..7u64 {
+        let pts = letter([0u64, 1u64, 2u64, 2u64, 3u64, 4u64, 5u64][n])
+        let z0 = -0.176 + 0.0465*n.to_f32() + (if n > 4 { 0.024f32 } else { 0.0f32 })
+        for k in 0..(pts.len() - 1) {
+            let a = pts[k]; let b = pts[k + 1]
+            ink.push_tube(v(px + 0.0012, 0.6275 + a[1]*0.0094, z0 + a[0]*0.0074), v(px + 0.0012, 0.6275 + b[1]*0.0094, z0 + b[0]*0.0074), bloodshot.TubeOptions { r0: 0.0036, r1: 0.0036, segments: 12 })
+        }
+    }
+
+    let mirror_m = bloodshot.Mesh3D {}
+    let block = bloodshot.QuadMesh.box(v(0.15, 0.125, 0.235))
+    for i in 0..block.positions.len() {
+        let p = block.positions[i]
+        if p.x > 0.0 { block.positions[i] = v(p.x + 0.02, p.y * 0.55 - 0.006, p.z * 0.78) }
+    }
+    for i in 0..block.quads.len() {
+        for k in 0..4u64 { block.crease(block.quads[i][k], block.quads[i][(k + 1) % 4], 1.55) }
+    }
+    let pod = block.subdivide(4u32).to_mesh(180.0)
+    for s in 0..2u64 {
+        let z = if s == 0 { 1.0f32 } else { -1.0f32 }
+        mirror_m.push_mesh(pod, bloodshot.Transform3D { x: v(1.0, 0.0, 0.16 * z), y: v(0.0, 1.0, 0.0), z: v(-0.16, 0.0, 1.0), origin: v(0.60, 0.900, 0.965 * z) })
+        mirror_m.push_tube(v(0.66, 0.79, 0.80 * z), v(0.62, 0.878, 0.91 * z), bloodshot.TubeOptions { r0: 0.017, r1: 0.012, segments: 20 })
+    }
+    let silver = bloodshot.Mesh3D {}
+    for s in 0..2u64 {
+        let z = if s == 0 { 1.0f32 } else { -1.0f32 }
+        silver.push_beveled_box(v(0.004, 0.088, 0.186), 0.0015, 2, bloodshot.Transform3D { x: v(1.0, 0.0, 0.16 * z), y: v(0.0, 1.0, 0.0), z: v(-0.16 * z, 0.0, 1.0), origin: v(0.5235, 0.900, 0.965 * z - 0.012 * z) })
+    }
+    // Nose badge and door pulls.
+    let nose = cast(body, v(3.0, 0.462, 0.0), v(-1.0, 0.0, 0.0))
+    if nose.ok {
+        let at = bloodshot.Transform3D.align_y(nose.p.add(nose.n.mul(0.002)), nose.n)
+        silver.push_mesh(bloodshot.mesh_torus(0.0270, 0.0030, 64, 12), at)
+        silver.push_mesh(soft_box(v(0.007, 0.004, 0.040), 2.0), at)
+        silver.push_mesh(soft_box(v(0.007, 0.004, 0.026), 2.0), at.rotated_about(nose.n, 0.9))
+    }
+    bead(mut silver, body, [v(-0.408, 0.684, 0.9), v(-0.345, 0.6825, 0.9), v(-0.282, 0.681, 0.9)], side, 0.0042, 0.0045, true)
+    let pipes = bloodshot.Mesh3D {}
+    for s in 0..2u64 {
+        let z = if s == 0 { 0.11f32 } else { -0.11f32 }
+        pipes.push_mesh(bloodshot.Mesh3D.ring(0.050, 0.058, 0.16, 0.002, 72), bloodshot.Transform3D { x: v(0.0, 1.0, 0.0), y: v(-1.0, 0.0, 0.0), z: v(0.0, 0.0, 1.0), origin: v(-2.20, 0.505, z) })
+    }
+    let wet = g.add_named("body drops", beads(body, 9000, 5, 0.0052))
+    let dew = g.add_named("cabin drops", beads(house, 3200, 25, 0.0050))
+    let lid = g.add_named("open body", open_top(body)); let split = g.add_named("engine cover", rear_part(split_glass(cab.subdivide(6u32).to_mesh(180.0), false), true)); let slats = g.add_named("cover slats", louvres)
+    let pit = cockpit(mut g)
+    Car {
+        pit, body: g.add_named("body", body), cabin: g.add_named("cabin", cab.subdivide(5u32).to_mesh(180.0)), gaps: g.add_named("gaps", gaps), dark: g.add_named("dark", dark), carbon: g.add_named("carbon", carbon)
+        drl: g.add_named("drl", drl), tail: g.add_named("tail", tail), tyre: g.add_named("tyre", tyre()), rim: g.add_named("rim", rim()), nut: g.add_named("nut", centre_nut()), disc: g.add_named("disc", brake()), holes: g.add_named("holes", drillings())
+        caliper: g.add_named("caliper", caliper()), liner: g.add_named("liner", liner()), mirror: g.add_named("mirror", mirror_m), pipes: g.add_named("pipes", pipes), lens: g.add_named("lens", lens)
+        card: g.add_named("card", bloodshot.Mesh3D.panel()), beads: wet, dew, open: lid, silver: g.add_named("silver", silver), tub: g.add_named("tub", tub())
+        pane: g.add_named("window glass", split_glass(cab.subdivide(6u32).to_mesh(180.0), true)), frame: g.add_named("window frame", rear_part(split_glass(cab.subdivide(6u32).to_mesh(180.0), false), false)), cover: split, slats
+        inner: g.add_named("seats", interior()), driver: g.add_named("driver", driver()), helmet: g.add_named("helmet", helmet(false)), visor: g.add_named("visor", helmet(true)), hands: g.add_named("gloves", hands()), sleeve: g.add_named("sleeve", sleeve(0.050, 0.036)), joint: g.add_named("elbow", bloodshot.Mesh3D.sphere(1.0, 3))
+        amber: g.add_named("indicators", amber), tag: g.add_named("plate", tag), ink: g.add_named("plate letters", ink), letters: g.add_named("tyre letters", sidewall())
+    }
+}

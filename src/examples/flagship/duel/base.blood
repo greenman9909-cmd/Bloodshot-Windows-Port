@@ -1,0 +1,60 @@
+/// The body under the armour: the skeleton, the reach solver and the plate tools shared with The Night Shift.
+namespace bloodshot.duel
+
+const B_UP: f32 = 0.335
+const B_FORE: f32 = 0.300
+const B_THIGH: f32 = 0.505
+const B_SHIN: f32 = 0.500
+@derive(Copy)
+struct Bump { a: f32, y: f32, ra: f32, ry: f32, h: f32 }
+fn bump(a: f32, y: f32, ra: f32, ry: f32, h: f32) -> Bump { Bump { a, y, ra, ry, h } }
+/// A muscle form: rings, swellings on them, and which side of the body it is for.
+struct Form { r: Vec<Ring>, b: Vec<Bump>, s: f32 }
+fn skin_at(f: Form, a: f32, y: f32, off: f32) -> bloodshot.V3 {
+    let c = ring_at(f.r, y); let p = on_hull(f.r, a, y); let d = p.sub(v(c.x, y, 0.0)).unit(); let k = off
+    for b in f.b { let da = a - b.a; da = da - 6.2831853*std.f32.floor((da + 3.14159265)/6.2831853); let u = da/b.ra; let w = (y - b.y)/b.ry; k = k + b.h*std.f32.exp(-(u*u + w*w)) }
+    let q = p.add(d.mul(k)); v(q.x, q.y, q.z*f.s)
+}
+/// A hose that lies on the form from one place to another.
+fn hose(mut m: bloodshot.Mesh3D, f: Form, a0: f32, y0: f32, a1: f32, y1: f32, off: f32, r: f32) {
+    let last = skin_at(f, a0, y0, off); for i in 1..13u64 { let t = i.to_f32()/12.0; let e = t*t*(3.0 - 2.0*t); let q = skin_at(f, mix(a0, a1, e), mix(y0, y1, t), off + 0.006*std.f32.sin(t*3.14)); m.push_tube(last, q, bloodshot.TubeOptions { r0: r, r1: r, segments: 12, cap: true }); last = q }
+}
+struct Limb { shell: bloodshot.Mesh3D, accent: bloodshot.Mesh3D, frame: bloodshot.Mesh3D, steel: bloodshot.Mesh3D, lamp: bloodshot.Mesh3D }
+fn bare() -> Limb { Limb { shell: bloodshot.Mesh3D {}, accent: bloodshot.Mesh3D {}, frame: bloodshot.Mesh3D {}, steel: bloodshot.Mesh3D {}, lamp: bloodshot.Mesh3D {} } }
+/// A hand with real fingers. `curl` 0 is flat, 1 a fist. Palm faces +X, thumb side is `side` in Z. Origin at the wrist.
+fn b_hand(side: f32, curl: f32, spread: f32, coil: bool) -> Limb {
+    let s = -side; let p = bare(); p.frame.push_beveled_box(v(0.026, 0.082, 0.078), 0.009, 3, at(v(0.0, -0.066, 0.0))); p.shell.push_beveled_box(v(0.014, 0.036, 0.080), 0.0045, 3, at(v(-0.0155, -0.045, 0.0))); p.shell.push_beveled_box(v(0.014, 0.034, 0.084), 0.0045, 3, at(v(-0.0155, -0.084, 0.0))); p.accent.push_beveled_box(v(0.006, 0.020, 0.030), 0.002, 2, at(v(-0.0235, -0.045, 0.0)))
+    if coil { let o = bloodshot.Transform3D { x: v(0.0, 0.0, 1.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 1.0, 0.0), origin: v(0.016, -0.066, 0.0) }; p.steel.push_mesh(bloodshot.Mesh3D.ring(0.024, 0.034, 0.012, 0.003, 48), o); p.lamp.push_mesh(bloodshot.Mesh3D.ring(0.014, 0.0225, 0.008, 0.002, 48), o); p.lamp.push_tube(v(0.010, -0.066, 0.0), v(0.021, -0.066, 0.0), rod(0.008, 24)) } else { p.shell.push_beveled_box(v(0.010, 0.060, 0.062), 0.004, 2, at(v(0.015, -0.068, 0.0))) }
+    for i in 0..5u64 { let thumb = i == 4; let z = if thumb { -0.036*s } else { (-0.030 + 0.0200*i.to_f32())*s }; let len = [0.043f32, 0.047f32, 0.044f32, 0.036f32, 0.036f32][i]; let y0 = if thumb { -0.036f32 } else { -0.106f32 - [0.0f32, 0.004f32, 0.002f32, -0.004f32, 0.0f32][i] }
+        let base = bloodshot.Transform3D { origin: v(if thumb { 0.008f32 } else { -0.002f32 }, y0, z), ..bloodshot.Transform3D {} }.rotated_about(v(1.0, 0.0, 0.0), if thumb { s*(0.85 - 0.45*curl) } else { -s*(i.to_f32() - 1.5)*0.13*spread }); if thumb { base = base.rotated_about(base.y, -s*0.9) }
+        for j in 0..3u64 { let l = len*[1.0f32, 0.72f32, 0.60f32][j]; let bend = curl*[1.35f32, 1.55f32, 1.05f32][j]*(if thumb { 0.45f32 } else { 1.0f32 }) + 0.10; base = base.rotated_about(base.z, bend); let r = 0.0092 - 0.0010*j.to_f32()
+            p.frame.push_tube(base.point(v(0.0, 0.0, -r*0.98)), base.point(v(0.0, 0.0, r*0.98)), rod(r*0.80, 20)); p.steel.push_tube(base.point(v(0.0, 0.0, -r*1.08)), base.point(v(0.0, 0.0, r*1.08)), rod(r*0.38, 12)); p.steel.push_tube(base.point(v(0.0, 0.0, 0.0)), base.point(v(0.0, -l, 0.0)), rod(r*0.50, 12))
+            p.shell.push_beveled_box(v(r*1.75, l*0.72, r*1.85), r*0.34, 3, bloodshot.Transform3D { origin: base.point(v(-r*0.12, -l*0.52, 0.0)), ..base }); if j == 2 { p.shell.push_tube(base.point(v(0.0, -l*0.75, 0.0)), base.point(v(r*0.25, -l*1.28, 0.0)), bloodshot.TubeOptions { r0: r*0.80, r1: r*0.30, segments: 14, cap: true }) }
+            base = bloodshot.Transform3D { origin: base.point(v(0.0, -l, 0.0)), ..base } } }
+    p
+}
+@derive(Copy)
+struct LimbId { shell: bloodshot.MeshId, accent: bloodshot.MeshId, frame: bloodshot.MeshId, steel: bloodshot.MeshId, lamp: bloodshot.MeshId }
+fn keep(mut g: bloodshot.Geometry3D, move p: Limb) -> LimbId {
+    let dot = bloodshot.Mesh3D.icosphere(0.0005, 0u32); if p.lamp.positions.is_empty() { p.lamp.push_mesh(dot, bloodshot.Transform3D {}) }; if p.accent.positions.is_empty() { p.accent.push_mesh(dot, bloodshot.Transform3D {}) }; if p.steel.positions.is_empty() { p.steel.push_mesh(dot, bloodshot.Transform3D {}) }; if p.shell.positions.is_empty() { p.shell.push_mesh(dot, bloodshot.Transform3D {}) }; if p.frame.positions.is_empty() { p.frame.push_mesh(dot, bloodshot.Transform3D {}) }
+    LimbId { shell: g.add_named("shell", p.shell), accent: g.add_named("accent", p.accent), frame: g.add_named("frame", p.frame), steel: g.add_named("steel", p.steel), lamp: g.add_named("lamp", p.lamp) }
+}
+/// 0 pelvis 1 torso, 2-3 upper arm L R, 4-5 forearm, 6-7 thigh, 8-9 shin, 10-11 foot, then hands: 12-13 open, 14-15 half, 16-17 fist.
+@derive(Copy)
+struct BodyRig { p: [LimbId; 18] }
+/// A pose in the body's own space: +X ahead, +Z its right, metres. Hands are wrists. `grip` picks open, half or fist; `wrist` bends the hand back.
+@derive(Copy)
+struct BPose { hip: bloodshot.V3, hipr: bloodshot.V3, chest: bloodshot.V3, head: bloodshot.V3, lh: bloodshot.V3, rh: bloodshot.V3, lf: bloodshot.V3, rf: bloodshot.V3, toe: bloodshot.V3, heel: bloodshot.V3, elbow: bloodshot.V3, wrist: bloodshot.V3, roll: bloodshot.V3, grip: [u64; 2] }
+fn b_stand() -> BPose { BPose { hip: v(0.0, 1.075, 0.0), hipr: v(0.0, 0.02, 0.0), chest: v(0.0, 0.0, 0.0), head: v(0.0, 0.0, 0.0), lh: v(0.10, 1.04, -0.42), rh: v(0.10, 1.04, 0.42), lf: v(0.03, 0.0, -0.17), rf: v(-0.05, 0.0, 0.17), toe: v(0.20, -0.22, 0.0), heel: v(0.0, 0.0, 0.0), elbow: v(-0.9, -0.3, 0.55), wrist: v(0.0, 0.0, 0.0), roll: v(-1.25, 1.25, 0.0), grip: [1u64, 1u64] } }
+fn b_mix(a: BPose, b: BPose, t: f32) -> BPose { BPose { hip: mix3(a.hip, b.hip, t), hipr: mix3(a.hipr, b.hipr, t), chest: mix3(a.chest, b.chest, t), head: mix3(a.head, b.head, t), lh: mix3(a.lh, b.lh, t), rh: mix3(a.rh, b.rh, t), lf: mix3(a.lf, b.lf, t), rf: mix3(a.rf, b.rf, t), toe: mix3(a.toe, b.toe, t), heel: mix3(a.heel, b.heel, t), elbow: mix3(a.elbow, b.elbow, t), wrist: mix3(a.wrist, b.wrist, t), roll: mix3(a.roll, b.roll, t), grip: if t < 0.5 { a.grip } else { b.grip } } }
+/// 0 pelvis 1 torso 2 head, 3-4 upper arms, 5-6 forearms, 7-8 thighs, 9-10 shins, 11-12 feet, 13-14 hands.
+@derive(Copy)
+struct Bones { m: [bloodshot.Transform3D; 15], grip: [u64; 2] }
+fn b_solve(root: bloodshot.Transform3D, p: BPose) -> Bones {
+    let hip = root.compose(turn(p.hip, p.hipr.x, p.hipr.y, p.hipr.z)); let ch = root.compose(turn(root_local(root, hip.point(v(0.0, 0.125, 0.0))), p.chest.x, p.chest.y, p.chest.z)); let head = root.compose(turn(root_local(root, ch.point(v(0.0, 0.590, 0.0))), p.head.x, p.head.y, p.head.z)); let o = Bones { m: [hip, ch, head, hip, hip, hip, hip, hip, hip, hip, hip, hip, hip, hip, hip], grip: p.grip }
+    for s in 0..2u64 { let q = if s == 0 { -1.0f32 } else { 1.0f32 }
+        let a = limb(ch.point(v(-0.005, 0.425, 0.250*q)), root.point(if s == 0 { p.lh } else { p.rh }), B_UP, B_FORE, ch.vector(v(p.elbow.x, p.elbow.y, p.elbow.z*q)), -1.0); let roll = if s == 0 { p.roll.x } else { p.roll.y }; o.m[3 + s] = a[0]; o.m[5 + s] = a[1].rotated_about(a[1].y, roll*0.5)
+        let w = bloodshot.Transform3D { origin: a[1].point(v(0.0, -B_FORE - 0.012, 0.0)), ..a[1] }; w = w.rotated_about(w.y, roll); o.m[13 + s] = w.rotated_about(w.z, -(if s == 0 { p.wrist.x } else { p.wrist.y }))
+        let f = if s == 0 { p.lf } else { p.rf }; let toe = root.compose(turn(v(f.x, f.y + 0.092, f.z), if s == 0 { p.toe.x } else { p.toe.y }, if s == 0 { p.heel.x } else { p.heel.y }, 0.0)); let l = limb(hip.point(v(0.0, -0.035, 0.108*q)), toe.origin, B_THIGH, B_SHIN, toe.x.add(hip.x.mul(0.7)), 1.0); o.m[7 + s] = l[0]; o.m[9 + s] = l[1]; o.m[11 + s] = toe }
+    o
+}

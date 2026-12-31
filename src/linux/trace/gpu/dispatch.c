@@ -70,7 +70,8 @@ static const char kernels[]={
 
 enum { MapsOn=1, GlossOn=2, GlassOn=4, DetailOn=8, CoatOn=16, AirOn=32, DiOn=64, GridOn=128,
        PaneOn=256, StarOn=512, PaintOn=1024, LocalOn=2048, SkinOn=4096, FiberOn=8192, FuzzOn=16384, PomOn=32768, Paged=65536,
-           FireOn=131072, MediaOn=262144, SphereOn=524288, AlphaOn=1048576, FogHeteroOn=2097152, Cache=12 };
+           FireOn=131072, MediaOn=262144, SphereOn=524288, AlphaOn=1048576, FogHeteroOn=2097152,
+       SoftSkyOn=4194304, WidenOn=8388608, FogSkyOn=16777216, HoldoutOn=33554432, RaysOn=67108864, RaysMove=134217728, Cache=12 };
 typedef struct {
   uint64_t used;
   unsigned key;
@@ -158,11 +159,65 @@ static unsigned capability(const Exposure *e) {
   if (e->media) key|=MediaOn;
   if (w->spheres) key|=SphereOn;
   if (w->alpha) key|=AlphaOn;
+  if (w->holdout) key|=HoldoutOn;
   if (w->fog3.z>0.f && w->fog0.x>0.f) key|=FogHeteroOn;
+  if ((w->fog3.x>0.f || w->fog3.y>0.f) && w->fog0.x>0.f) key|=FogSkyOn;
+  // Half-integer image IDs ask for a filtered dome (see dome.c).
+  float sky=c[BS_CAM_HDRI_SOURCE];
+  if (sky>0.f && sky!=floorf(sky)) key|=SoftSkyOn;
+  for (unsigned j=0;j<w->count;j++)
+    if (w->objects[j].ext && w->objects[j].ext->specular_aa>0.f) { key|=WidenOn; break; }
   return key;
 }
 // A bounded LRU of entry points. A generic spatial PSO may include grid
 // and DI code but must never issue or compile these passes on an empty grid.
+// The start of every module. With hardware rays: one scene per shutter slot
+// when something moves, a single scene when nothing does.
+enum { RayText=16384 };
+static char *ray_header(unsigned key) {
+  char *text=malloc(RayText);
+  if (!text) return NULL;
+  if (!(key&RaysOn)) {
+    strcpy(text,"const hardwareRays=false;const raySlots=1u;fn traverseRays(r:Ray,t:f32,mask:u32,start:f32,end:f32)->Hit "
+                "{return Hit(end,vec2f(0),none,none);}\n");
+    return text;
+  }
+  const unsigned slots=key&RaysMove ? RaySlots : 1;
+  int n=snprintf(text,RayText,"enable wgpu_ray_query;\nconst hardwareRays=true;const raySlots=%uu;\n",slots);
+  for (unsigned j=0;j<slots;j++)
+    n+=snprintf(text+n,RayText-n,"@group(0) @binding(%u) var rays%u:acceleration_structure;\n",RayBinding+j,j);
+  n+=snprintf(text+n,RayText-n,
+    "fn traverseRays(r:Ray,t:f32,mask:u32,start:f32,end:f32)->Hit {\n"
+    " var h=Hit(end,vec2f(0),none,none);\n"
+    // The walk accepts start < t; the hardware accepts start <= t.
+    " let near=select(0.,bitcast<f32>(bitcast<u32>(start)+1u),start>0.);\n"
+    " if(!(end>near) || !(dot(r.d,r.d)>0.) || !(dot(r.o,r.o)<1.e30)) {return h;}\n"
+    " let any=mask==2u;\n"
+    " let flags=select(1u,0u,hasAlpha)|select(0u,4u,any);\n"
+    " let ray=RayDesc(flags,mask&255u,near,end,r.o,r.d);\n"
+    " var q:ray_query;\n");
+  if (slots==1) n+=snprintf(text+n,RayText-n," rayQueryInitialize(&q,rays0,ray);\n");
+  else {
+    n+=snprintf(text+n,RayText-n," switch raySlot(t) {\n");
+    for (unsigned j=0;j<slots;j++)
+      n+=snprintf(text+n,RayText-n,"  case %uu%s: {rayQueryInitialize(&q,rays%u,ray);}\n",j,j+1<slots ? "" : ",default",j);
+    n+=snprintf(text+n,RayText-n," }\n");
+  }
+  n+=snprintf(text+n,RayText-n,
+    " if(hasAlpha) {\n"
+    "  let key=rayCoverage(r);\n"
+    "  while(rayQueryProceed(&q)) {\n"
+    "   let c=rayQueryGetCandidateIntersection(&q);\n"
+    "   if(alphaCovered(c.instance_custom_data,objects[c.instance_custom_data].mesh+4u*c.primitive_index,c.barycentrics,key)) {rayQueryConfirmIntersection(&q);}\n"
+    "  }\n"
+    " } else {rayQueryProceed(&q);}\n"
+    " let c=rayQueryGetCommittedIntersection(&q);\n"
+    " if(c.kind==RAY_QUERY_INTERSECTION_NONE) {return h;}\n"
+    " let id=c.instance_custom_data;\n"
+    " return Hit(c.t,c.barycentrics,id,objects[id].mesh+4u*c.primitive_index);\n"
+    "}\n");
+  return text;
+}
 static Kernels *compile(Compute *g,SharedCache *sc,unsigned key,bool seed,bool bake) {
   Kernels *p=sc->cache;
   for (unsigned i=0;i<Cache;i++) {
@@ -187,14 +242,30 @@ static Kernels *compile(Compute *g,SharedCache *sc,unsigned key,bool seed,bool b
     const char *alpha_hdr=key&AlphaOn ? "const hasAlpha=true;\n" : "const hasAlpha=false;\n";
     const char *fog_hdr=key&FogHeteroOn ? "const hasHeteroFog=true;\n" : "const hasHeteroFog=false;\n";
     size_t tlen=strlen(thermal),mlen=strlen(media_hdr),hlen=strlen(header),slen=strlen(sphere_hdr),alen=strlen(alpha_hdr),flen=strlen(fog_hdr);
-    char *source=malloc(512+tlen+mlen+hlen+slen+alen+flen+sizeof kernels);
-    if (!source) return NULL;
+    char *ray_hdr=ray_header(key);
+    if (!ray_hdr) return NULL;
+    const size_t rlen=strlen(ray_hdr);
+    char *source=malloc(768+rlen+tlen+mlen+hlen+slen+alen+flen+sizeof kernels);
+    if (!source) { free(ray_hdr); return NULL; }
+    // `enable` must open the module.
+    memcpy(source,ray_hdr,rlen);
+    free(ray_hdr);
+    char *const whole=source;
+    source+=rlen;
     int n=0;
     for (unsigned i=0;i<sizeof flags/sizeof flags[0];i++) {
-      int written=snprintf(source+n,512-n,"const has%s=%s;\n",flags[i],key&(1u<<i) ? "true" : "false");
-      if (written<0 || n+written>=512) { free(source); return NULL; }
+      int written=snprintf(source+n,768-n,"const has%s=%s;\n",flags[i],key&(1u<<i) ? "true" : "false");
+      if (written<0 || n+written>=768) { free(whole); return NULL; }
       n+=written;
     }
+    // BLOODSHOT_TRACE_WALK=rope keeps the fixed-order reference for comparisons.
+    const char *walk=getenv("BLOODSHOT_TRACE_WALK");
+    int wrote=snprintf(source+n,768-n,"const ropeWalk=%s;const hasSoftSky=%s;const hasWiden=%s;const hasFogSky=%s;const hasHoldout=%s;\n",
+                       walk && !strcmp(walk,"rope") ? "true" : "false",key&SoftSkyOn ? "true" : "false",
+                       key&WidenOn ? "true" : "false",key&FogSkyOn ? "true" : "false",
+                       key&HoldoutOn ? "true" : "false");
+    if (wrote<0 || n+wrote>=768) { free(whole); return NULL; }
+    n+=wrote;
     size_t pos=(size_t)n;
     memcpy(source+pos,thermal,tlen);
     pos+=tlen;
@@ -205,10 +276,10 @@ static Kernels *compile(Compute *g,SharedCache *sc,unsigned key,bool seed,bool b
     memcpy(source+pos,fog_hdr,flen);pos+=flen;
     memcpy(source+pos,header,hlen);
     memcpy(source+pos+hlen,kernels,sizeof kernels);
-    bool ok=(p->path || (p->path=bs_wgsl(g,source,"trace"))!=NULL) &&
-            (!seed || p->seed || (p->seed=bs_wgsl(g,source,"seed"))!=NULL) &&
-            (!bake || p->bake || (p->bake=bs_wgsl(g,source,"bake"))!=NULL);
-    free(source);
+    bool ok=(p->path || (p->path=bs_wgsl(g,whole,"trace"))!=NULL) &&
+            (!seed || p->seed || (p->seed=bs_wgsl(g,whole,"seed"))!=NULL) &&
+            (!bake || p->bake || (p->bake=bs_wgsl(g,whole,"bake"))!=NULL);
+    free(whole);
     if (!ok) return NULL;
   }
   if (!sc->tables.size) {
@@ -258,6 +329,7 @@ static bool flush_batch(Compute *g,WGPUCommandEncoder *enc) {
 }
 static const char *trace(Compute *g,TraceBuffers *b,unsigned key,Exposure *e,const Layout *layout) {
   const float *c=e->world->c;
+  double entry=now_ms();
   unsigned passes=(unsigned)c[BS_CAM_PROBE_ITERS];
   SharedCache *sc=cache_get(g->device);
   Kernels *psos=sc ? compile(g,sc,key,c[BS_CAM_DI_CANDIDATES] && (e->world->light_count || e->world->dome),passes>0) : NULL;
@@ -278,12 +350,27 @@ static const char *trace(Compute *g,TraceBuffers *b,unsigned key,Exposure *e,con
   packet.draws=w->count;
   packet.stellar=w->stellar;
   packet.count=count;
+  // A region keeps full-frame camera, sample keys and strip addresses. Passes
+  // that need whole-frame inputs draw the full frame instead.
+  bool reservoirs=c[BS_CAM_DI_CANDIDATES] && (w->light_count || w->dome);
+  if (e->cropped && (reservoirs || w->stellar || w->orbit || e->budget || e->backdrop)) {
+    e->roi_x=e->roi_y=0; e->roi_w=e->width; e->roi_h=e->height;
+    e->cropped=false;
+  }
+  packet.clip[0]=e->roi_x;
+  packet.clip[1]=e->roi_x+e->roi_w;
+  const unsigned top=e->roi_y,bottom=e->roi_y+e->roi_h;
   // Bound the command workload as well as storage. A chunk resumes the
   // exact previous sums in increasing Sobol order, independent of tiling.
   unsigned max_rows=0,max_group=0;
   pt_tile_budget(e->width,layout->rows,pt_adapter_is_integrated(g->adapter),&max_rows,&max_group);
   PtBatchPacer pacer;
   pt_pacer_init(&pacer,e->width,max_rows,count && count<max_group ? count : max_group,g->software);
+  // Consecutive video frames cost about the same. Start from half of the
+  // previous frame's settled work instead of re-probing from one sample.
+  const char *cold=getenv("BLOODSHOT_COLD_PACER");
+  if (!(cold && !strcmp(cold,"1")) && b->warm_width==e->width && b->warm_key==key)
+    pt_pacer_resume(&pacer,b->warm_rows,b->warm_spp);
   // Reserve a full interior tile including both halos before writing the
   // probe lattice: a later reallocation would discard the first tile's bake.
   packet.rows=max_rows;
@@ -292,6 +379,7 @@ static const char *trace(Compute *g,TraceBuffers *b,unsigned key,Exposure *e,con
   if (!bs_reserve(g,&b->aux,full,WGPUBufferUsage_Storage|WGPUBufferUsage_CopyDst))
     return "cannot allocate wgpu path fields";
   Extras extra={0};
+  if (layout->rays) { extra.rays=b->ray_scene; extra.ray_count=key&RaysMove ? RaySlots : 1; }
   err=pt_volume(g,b,w,&packet,&extra);
   if (err) return err;
   // Keep Pixel at 96 bytes: store the optional glossy lobe plane right after
@@ -335,10 +423,11 @@ static const char *trace(Compute *g,TraceBuffers *b,unsigned key,Exposure *e,con
     }
   }
   unsigned strips=0,batches=0;
+  double loop_start=now_ms(),gpu_ms=0.0;
   unsigned seen_min_rows=0,seen_max_rows=0,seen_min_spp=0,seen_max_spp=0;
   double peak_ms=0.0;
-  for (unsigned y=0;y<e->height;) {
-    packet.rows=pt_pacer_begin_strip(&pacer,e->height-y);
+  for (unsigned y=top;y<bottom;) {
+    packet.rows=pt_pacer_begin_strip(&pacer,bottom-y);
     packet.origin=y;
     if (pt_tile(e,&packet)>full) { err="invalid wgpu reservoir halo"; break; }
     size_t size=(size_t)e->width*packet.rows;
@@ -348,7 +437,7 @@ static const char *trace(Compute *g,TraceBuffers *b,unsigned key,Exposure *e,con
       wgpuQueueWriteBuffer(g->queue,b->aux.handle,(size_t)packet.backdrop*sizeof(V4),e->backdrop+4ull*offset,
                            size*sizeof(V4));
     }
-    if (!y && passes) {
+    if (y==top && passes) {
       for (unsigned j=0;j<passes;j++) {
         packet.iteration=j;
         memcpy(batch+(size_t)j*batch_stride,&packet,sizeof(Batch));
@@ -377,7 +466,7 @@ static const char *trace(Compute *g,TraceBuffers *b,unsigned key,Exposure *e,con
     // Each compute pass ends before the next reads its immutable result.
     // Prepasses don't bind the path output (binding 7).
     unsigned input_mask=mask&~(1u<<7);
-    if (!y) for (unsigned j=0;ok && j<passes;j++) {
+    if (y==top) for (unsigned j=0;ok && j<passes;j++) {
       args[0].offset=(1u+(size_t)j)*batch_stride;
       args[0].storage.size=args[0].offset+sizeof(Batch);
       ok=bs_dispatch_inputs(g,enc,psos->bake,args,input_mask,&extra,((unsigned)c[BS_CAM_PROBE_W]+3)/4,
@@ -388,7 +477,7 @@ static const char *trace(Compute *g,TraceBuffers *b,unsigned key,Exposure *e,con
       args[0].storage.size=sizeof(Batch);
       ok=bs_dispatch_inputs(g,enc,psos->seed,args,input_mask,&extra,(e->width+7)/8,(packet.di_rows+7)/8,1);
     }
-    if (ok && count && ((!y && passes) || packet.di_fields)) ok=flush_batch(g,&enc);
+    if (ok && count && ((y==top && passes) || packet.di_fields)) ok=flush_batch(g,&enc);
     for (unsigned first=0;ok && first<count;) {
       unsigned step=pt_pacer_next_spp(&pacer,count-first);
       packet.first=first;
@@ -397,13 +486,14 @@ static const char *trace(Compute *g,TraceBuffers *b,unsigned key,Exposure *e,con
       wgpuQueueWriteBuffer(g->queue,b->batch.handle,0,&packet,sizeof(Batch));
       args[0].offset=0;
       args[0].storage.size=sizeof(Batch);
-      ok=bs_dispatch_inputs(g,enc,psos->path,args,mask,&extra,(e->width+7)/8,(packet.rows+7)/8,1);
+      ok=bs_dispatch_inputs(g,enc,psos->path,args,mask,&extra,(packet.clip[1]+7)/8,(packet.rows+7)/8,1);
       if (!ok) break;
       double t0=pacer.adaptive ? now_ms() : 0.0;
       if (packet.end<count) ok=flush_batch(g,&enc);
       else ok=bs_read(g,enc,b->result,b->read,out,size*planes*sizeof(Pixel));
       if (ok && pacer.adaptive) {
         double dt=now_ms()-t0;
+        if (isfinite(dt)) gpu_ms+=dt;
         if (isfinite(dt) && dt>peak_ms) peak_ms=dt;
         pt_pacer_record(&pacer,packet.rows,step,dt);
       }
@@ -416,6 +506,7 @@ static const char *trace(Compute *g,TraceBuffers *b,unsigned key,Exposure *e,con
     if (enc) wgpuCommandEncoderRelease(enc);
     if (!bs_pop(g) || !ok) { err=PT_WGPU_DISPATCH_FAILED; break; }
     for (size_t j=0;j<size;j++) {
+      if (e->cropped && (j%e->width<packet.clip[0] || j%e->width>=packet.clip[1])) continue;
       const Pixel *p=out+j;
       if (!p->samples || p->samples>count) {
         // Drain pending callbacks so device loss or a late driver error is not
@@ -453,6 +544,11 @@ static const char *trace(Compute *g,TraceBuffers *b,unsigned key,Exposure *e,con
     y+=packet.rows;
   }
   if (!err && split && e->glossy) e->has_glossy=true;
+  if (err) b->warm_width=0;
+  else { b->warm_width=e->width; b->warm_key=key; b->warm_rows=pacer.rows; b->warm_spp=pacer.spp; }
+  if (!err && getenv("BLOODSHOT_GPU_INFO"))
+    fprintf(stderr,"trace: gpu stages pack_ms=%.1f submit_ms=%.1f unpack_ms=%.1f\n",
+            loop_start-entry,gpu_ms,now_ms()-loop_start-gpu_ms);
   if (!err && getenv("BLOODSHOT_GPU_INFO")) {
     size_t table=b->nodes.capacity+b->indices.capacity+b->vertices.capacity+b->atlas.capacity;
     size_t allocated=sc->tables.size+b->batch.size+b->objects.size+b->result.size+b->read.size+b->aux.size;
@@ -511,8 +607,27 @@ const char *pt_gpu(Scene *s,Exposure *e,bool *active) {
   unsigned key=capability(e);
   if (!s->device) s->device=calloc(1,sizeof(TraceBuffers));
   if (!s->device) return "cannot allocate wgpu path state";
+  // Pages exist for the portable 128 MiB binding. When this device can bind
+  // each table whole, read it directly. BLOODSHOT_TRACE_TABLES=paged compares.
+  const char *tables_mode=getenv("BLOODSHOT_TRACE_TABLES");
+  size_t whole=bs_table_limit(g);
+  bool direct=layout.paged && !(tables_mode && !strcmp(tables_mode,"paged")) &&
+              layout.nodes*32<=whole && layout.words*4<=whole && layout.vertices*32<=whole && layout.texels*16<=whole;
+  if (direct) layout.paged=false;
   if (layout.paged) key|=Paged;
+  layout.rays=pt_rays_fit(g,e->world,&layout);
+  if (layout.rays) {
+    key|=RaysOn;
+    if (pt_rays_move(e->world)) key|=RaysMove;
+  }
   err=trace(g,s->device,key,e,&layout);
+  if (err && direct && !strncmp(err,"cannot reserve",14)) {
+    layout.paged=true;
+    layout.rays=false;
+    key&=~(unsigned)(RaysOn|RaysMove);
+    g->error[0]=0;
+    err=trace(g,s->device,key|Paged,e,&layout);
+  }
   *active=!err;
   if (err && g->error[0]) {
     fprintf(stderr,"%s: %s\n",err,g->error);

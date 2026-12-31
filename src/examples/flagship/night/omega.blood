@@ -1,0 +1,111 @@
+/// OMEGA, the controller of the sea gate: a walking gantry of black wet steel, fifteen metres tall, with no face, only a slot.
+namespace bloodshot.night
+
+const G_UP: f32 = 5.4
+const G_LOW: f32 = 11.2
+const G_NECK: f32 = 4.4
+const G_ARM: f32 = 4.8
+const G_FORE: f32 = 5.4
+/// A crane bone along -Y: four chords, lacing, plated on two sides, with a hose, a ram and stiffeners.
+fn g_bone(len: f32, w0: f32, w1: f32, plated: f32) -> Part {
+    let p = part(); let sx = [1.0f32, 1.0f32, -1.0f32, -1.0f32]; let sz = [1.0f32, -1.0f32, -1.0f32, 1.0f32]; let bays = (len/(w0*1.25) + 0.99).to_u64()
+    for b in 0..bays { let u0 = b.to_f32()/bays.to_f32(); let u1 = (b + 1).to_f32()/bays.to_f32(); let a0 = mix(w0, w1, u0)*0.5; let a1 = mix(w0, w1, u1)*0.5
+        for c in 0..4u64 { let d = (c + 1) % 4; let r = w0*0.075
+            let q0 = v(sx[c]*a0, -len*u0, sz[c]*a0); let q1 = v(sx[c]*a1, -len*u1, sz[c]*a1); let e0 = v(sx[d]*a0, -len*u0, sz[d]*a0); let e1 = v(sx[d]*a1, -len*u1, sz[d]*a1)
+            tube(mut p.shell, q0, q1, r); tube(mut p.frame, q0, e1, r*0.5); tube(mut p.frame, q1, e1, r*0.6); box(mut p.shell, q1, v(r*3.2, r*4.6, r*3.2), r*0.3)
+            for k in 0..2u64 { let f = if k == 0 { 1.0f32 } else { -1.0f32 }; tube(mut p.steel, q1.add(v(sx[c]*r*1.5, f*r*1.3, 0.0)), q1.add(v(sx[c]*r*2.0, f*r*1.3, 0.0)), r*0.42) } }
+        if u0 < plated { let y = -len*(u0 + u1)*0.5; let hh = len/bays.to_f32()*0.80; for k in 0..2u64 { let f = if k == 0 { 1.0f32 } else { -1.0f32 }; let w = (a0 + a1)*0.5; box(mut p.shell, v(0.0, y, f*(w + w0*0.05)), v(w*1.75, hh, w0*0.09), w0*0.03); box(mut p.frame, v(0.0, y, f*(w + w0*0.11)), v(w*0.30, hh*0.86, w0*0.05), w0*0.015); box(mut p.shell, v(w*1.12, y, 0.0), v(w0*0.12, hh*0.92, w*1.2), w0*0.04) } } }
+    tube(mut p.frame, v(-w0*0.36, 0.0, w0*0.16), v(-w1*0.42, -len, w1*0.16), w0*0.055); tube(mut p.frame, v(-w0*0.36, 0.0, 0.0), v(-w1*0.42, -len, 0.0), w0*0.040); tube(mut p.frame, v(-w0*0.36, 0.0, -w0*0.16), v(-w1*0.42, -len, -w1*0.16), w0*0.055)
+    piston(mut p.frame, mut p.steel, v(-w0*0.80, -len*0.06, 0.0), v(-w1*0.55, -len*0.52, 0.0), w0*0.15)
+    hinge(mut p.steel, v(0.0, 0.0, 0.0), w0*0.56, w0*0.72); hinge(mut p.steel, v(0.0, -len, 0.0), w1*0.66, w1*0.80)
+    for b in 0..8u64 { let a = b.to_f32()*0.7854; for k in 0..2u64 { let f = if k == 0 { 1.0f32 } else { -1.0f32 }; tube(mut p.frame, v(w0*0.40*std.f32.cos(a), w0*0.40*std.f32.sin(a), f*w0*0.70), v(w0*0.40*std.f32.cos(a), w0*0.40*std.f32.sin(a), f*w0*0.755), w0*0.05) } }
+    p
+}
+fn g_foot() -> Part {
+    let p = part(); let h: Vec<Ring> = [ring(-0.62, 0.0, 0.92, 0.92, 2.6), ring(-0.40, 0.0, 0.86, 0.86, 2.6), ring(-0.16, 0.0, 0.42, 0.42, 2.4), ring(0.10, 0.0, 0.26, 0.26, 2.2)]
+    core(mut p.frame, h, -0.62, 0.08); for k in 0..4u64 { let a = k.to_f32()*1.5708; plate(mut p.shell, h, a + 0.10, a + 1.47, -0.58, -0.10, 0.06, true) }
+    for k in 0..4u64 { let a = k.to_f32()*1.5708 + 0.785; let c = std.f32.cos(a); let s = std.f32.sin(a); p.shell.push_tube(v(0.55*c, -0.38, 0.55*s), v(1.55*c, -0.66, 1.55*s), bloodshot.TubeOptions { r0: 0.17, r1: 0.045, segments: 14, cap: true }); piston(mut p.frame, mut p.steel, v(0.26*c, 0.05, 0.26*s), v(0.98*c, -0.42, 0.98*s), 0.050) }
+    p
+}
+fn g_body() -> Part {
+    let p = part()
+    for q in 0..2u64 { let f = if q == 0 { 1.0f32 } else { -1.0f32 }; box(mut p.shell, v(0.0, 0.42, 1.35*f), v(6.0, 0.26, 0.42), 0.05); box(mut p.shell, v(0.0, -0.42, 1.35*f), v(6.0, 0.26, 0.42), 0.05); box(mut p.frame, v(0.0, 0.0, 1.35*f), v(5.9, 0.62, 0.10), 0.02)
+        for k in 0..11u64 { box(mut p.shell, v(-2.75 + 0.55*k.to_f32(), 0.0, 1.47*f), v(0.09, 0.62, 0.16), 0.02); for y in 0..2u64 { let g = if y == 0 { 1.0f32 } else { -1.0f32 }; tube(mut p.steel, v(-2.5 + 0.55*k.to_f32(), 0.42*g, 1.55*f), v(-2.5 + 0.55*k.to_f32(), 0.42*g, 1.585*f), 0.035) } }
+        for x in 0..2u64 { let g = if x == 0 { 1.0f32 } else { -1.0f32 }; hinge(mut p.steel, v(2.25*g, 0.15, 1.85*f), 0.62, 0.42); box(mut p.shell, v(2.25*g, 0.15, 1.62*f), v(1.35, 1.25, 0.30), 0.10) }
+        for k in 0..3u64 { tube(mut p.frame, v(-2.9, 0.62 + 0.09*k.to_f32(), (0.95 - 0.13*k.to_f32())*f), v(2.7, 0.62 + 0.07*k.to_f32(), (0.95 - 0.13*k.to_f32())*f), 0.045) } }
+    // Winch drum with its rope, the machine house, the counterweight, and the furnace that shows between the ribs.
+    let drum = bloodshot.Mesh3D.lathe_profile([pr(0.0, -0.95), pr(0.72, -0.95), pr(0.72, -0.85), pr(0.50, -0.83), pr(0.50, 0.83), pr(0.72, 0.85), pr(0.72, 0.95), pr(0.0, 0.95)], bloodshot.LatheOptions { segments: 56u32, crease_deg: 30.0 }); p.shell.push_mesh(drum, bloodshot.Transform3D { x: v(1.0, 0.0, 0.0), y: v(0.0, 0.0, 1.0), z: v(0.0, -1.0, 0.0), origin: v(1.35, 0.95, 0.0) })
+    for k in 0..20u64 { let z = -0.78 + 0.082*k.to_f32(); p.steel.push_mesh(bloodshot.Mesh3D.ring(0.48, 0.545, 0.070, 0.020, 48), bloodshot.Transform3D { x: v(1.0, 0.0, 0.0), y: v(0.0, 0.0, 1.0), z: v(0.0, -1.0, 0.0), origin: v(1.35, 0.95, z) }) }
+    let h: Vec<Ring> = [ring(-1.10, -0.2, 0.55, 0.60, 3.0), ring(-0.50, -0.2, 1.30, 1.10, 3.2), ring(0.35, -0.3, 1.45, 1.12, 3.4), ring(1.10, -0.4, 0.95, 0.80, 3.0)]
+    for k in 0..12u64 { let a = -1.45 + 0.2636*k.to_f32(); plate(mut p.shell, h, a, a + 0.14, -1.02, 0.42, 0.09, false) }; core(mut p.frame, [ring(-1.0, -0.2, 0.40, 0.44, 3.0), ring(-0.45, -0.2, 1.10, 0.92, 3.2), ring(0.35, -0.3, 1.25, 0.95, 3.4), ring(1.0, -0.4, 0.70, 0.60, 3.0)], -1.0, 1.0)
+    for k in 0..5u64 { let y = -0.72 + 0.24*k.to_f32(); let r = ring_at(h, y); p.lamp.push_mesh(bloodshot.Mesh3D.ring(0.5, 0.52, 0.03, 0.005, 40), bloodshot.Transform3D { x: v(r.rx*1.62, 0.0, 0.0), y: v(0.0, 1.0, 0.0), z: v(0.0, 0.0, r.rz*1.62), origin: v(r.x, y, 0.0) }) }
+    plate(mut p.shell, h, 1.75, 4.53, -0.60, 0.95, 0.10, true); box(mut p.shell, v(-3.35, 0.05, 0.0), v(1.05, 1.35, 2.30), 0.14); for k in 0..4u64 { box(mut p.frame, v(-3.35, 0.05, -0.85 + 0.57*k.to_f32()), v(1.12, 1.42, 0.07), 0.02) }
+    // The horns it speaks through.
+    for k in 0..4u64 { let a = -0.9 + 0.6*k.to_f32(); let d = v(std.f32.cos(a), 0.22, std.f32.sin(a)).unit(); let o = v(-1.1, 1.62, 0.0); p.shell.push_tube(o.add(d.mul(0.25)), o.add(d.mul(0.95)), bloodshot.TubeOptions { r0: 0.08, r1: 0.40, segments: 32 }); tube(mut p.frame, o, o.add(d.mul(0.28)), 0.13) }
+    tube(mut p.steel, v(-1.1, 0.9, 0.0), v(-1.1, 1.70, 0.0), 0.09); p
+}
+fn head_hull() -> Vec<Ring> { [ring(-1.95, 0.02, 0.10, 0.07, 2.2), ring(-1.40, 0.05, 0.46, 0.30, 2.4), ring(-0.30, 0.10, 0.80, 0.50, 2.6), ring(0.70, 0.02, 0.86, 0.52, 2.6), ring(1.50, -0.20, 0.52, 0.34, 2.4), ring(1.98, -0.42, 0.12, 0.09, 2.2)] }
+/// One half of the shell. The halves hinge at the back and part down the middle.
+fn g_shell(f: f32) -> Part {
+    let p = part(); let h = head_hull(); let ys = [-1.90f32, -1.18f32, -0.42f32, 0.36f32, 1.08f32, 1.92f32]
+    for k in 0..5u64 { let a0 = 0.19 + 0.02*k.to_f32(); let lo = ys[k] + 0.012; let hi = ys[k + 1] - 0.012; if f > 0.0 { plate(mut p.shell, h, a0, 1.52, lo, hi, 0.075, k % 2 == 0); plate(mut p.shell, h, 1.56, 2.95, lo, hi, 0.060, false) } else { plate(mut p.shell, h, -1.52, -a0, lo, hi, 0.075, k % 2 == 0); plate(mut p.shell, h, -2.95, -1.56, lo, hi, 0.060, false) } }
+    for k in 0..15u64 { let y = -1.55 + 0.215*k.to_f32(); tube(mut p.steel, on_hull(h, f*0.255, y).mul(1.0), on_hull(h, f*0.255, y).add(v(0.085, 0.0, 0.0)), 0.016) }
+    tube(mut p.frame, on_hull(h, f*1.54, -1.3), on_hull(h, f*1.54, 0.3), 0.045); tube(mut p.frame, on_hull(h, f*1.54, 0.3), on_hull(h, f*1.54, 1.3), 0.040); p
+}
+fn g_skull() -> Part {
+    let p = part(); let h: Vec<Ring> = [ring(-1.80, 0.0, 0.05, 0.05, 2.2), ring(-1.30, 0.03, 0.34, 0.22, 2.4), ring(-0.30, 0.06, 0.64, 0.38, 2.6), ring(0.70, 0.0, 0.70, 0.40, 2.6), ring(1.45, -0.20, 0.38, 0.24, 2.4), ring(1.85, -0.40, 0.06, 0.05, 2.2)]
+    core(mut p.frame, h, -1.80, 1.85); for k in 0..22u64 { let y = -1.45 + 0.13*k.to_f32(); let c = on_hull(h, 0.0, y); box(mut p.shell, v(c.x + 0.02, y, 0.0), v(0.07, 0.030, 0.30), 0.008) }
+    hinge(mut p.steel, v(-0.72, 0.1, 0.0), 0.34, 0.42); p
+}
+fn g_link() -> bloodshot.Mesh3D { let m = bloodshot.Mesh3D {}; let r = 0.105f32; for k in 0..16u64 { let a0 = k.to_f32()*0.3927; let a1 = a0 + 0.3927; let y0 = if std.f32.sin(a0 + 0.001) > 0.0 { 0.11f32 } else { -0.11f32 }; let y1 = if std.f32.sin(a1 - 0.001) > 0.0 { 0.11f32 } else { -0.11f32 }; m.push_tube(v(r*std.f32.cos(a0), r*std.f32.sin(a0) + y0, 0.0), v(r*std.f32.cos(a1), r*std.f32.sin(a1) + y1, 0.0), rod(0.042, 12)) }; for q in 0..2u64 { let f = if q == 0 { r } else { -r }; m.push_tube(v(f, -0.11, 0.0), v(f, 0.11, 0.0), rod(0.042, 12)) }; m }
+/// The hook, one and a half metres, hanging from its eye at the origin.
+fn g_hook() -> Part {
+    let p = part(); box(mut p.shell, v(0.0, -0.42, 0.0), v(0.56, 0.62, 0.34), 0.08); for q in 0..2u64 { let f = if q == 0 { 1.0f32 } else { -1.0f32 }; tube(mut p.steel, v(0.0, -0.40, 0.17*f), v(0.0, -0.40, 0.215*f), 0.20); tube(mut p.frame, v(0.0, -0.40, 0.20*f), v(0.0, -0.40, 0.235*f), 0.07) }; tube(mut p.steel, v(0.0, -0.72, 0.0), v(0.0, -0.98, 0.0), 0.12)
+    let k0 = 1.57f32; for k in 0..18u64 { let a0 = k0 - 0.245*k.to_f32(); let a1 = a0 - 0.245; let r = 0.42f32; let t0 = 0.135 - 0.0035*k.to_f32() + 0.035*std.f32.sin(k.to_f32()/18.0*3.14); let t1 = 0.135 - 0.0035*(k + 1).to_f32() + 0.035*std.f32.sin((k + 1).to_f32()/18.0*3.14); p.steel.push_tube(v(r*std.f32.cos(a0) - 0.0, -1.40 + r*std.f32.sin(a0), 0.0), v(r*std.f32.cos(a1), -1.40 + r*std.f32.sin(a1), 0.0), bloodshot.TubeOptions { r0: t0, r1: t1*(if k == 17 { 0.35f32 } else { 1.0f32 }), segments: 20, cap: true }) }
+    for k in 0..3u64 { box(mut p.lamp, v(-0.18 + 0.18*k.to_f32(), -0.18, 0.172), v(0.09, 0.02, 0.01), 0.002) }; p
+}
+fn g_torch() -> Part { let p = part(); tube(mut p.shell, v(0.0, 0.1, 0.0), v(0.0, -0.65, 0.0), 0.20); tube(mut p.frame, v(0.0, -0.60, 0.0), v(0.0, -0.95, 0.0), 0.13); p.steel.push_tube(v(0.0, -0.95, 0.0), v(0.0, -1.35, 0.0), bloodshot.TubeOptions { r0: 0.10, r1: 0.045, segments: 24, cap: true }); for k in 0..6u64 { let a = k.to_f32()*1.047; tube(mut p.frame, v(0.24*std.f32.cos(a), 0.1, 0.24*std.f32.sin(a)), v(0.10*std.f32.cos(a), -1.05, 0.10*std.f32.sin(a)), 0.026) }; p }
+
+/// Everything about OMEGA at one moment, in world metres. Feet are given, not solved, so a planted foot cannot slide.
+@derive(Copy)
+struct GPose { body: bloodshot.V3, turn: bloodshot.V3, feet: [bloodshot.V3; 4], head: bloodshot.V3, look: bloodshot.V3, split: f32, tip: bloodshot.V3, hook: bloodshot.V3, tilt: f32, torch: bloodshot.V3, flame: f32, eyes: f32 }
+@derive(Copy)
+struct Gantry { body: bloodshot.Transform3D, up: [bloodshot.Transform3D; 4], low: [bloodshot.Transform3D; 4], foot: [bloodshot.Transform3D; 4], neck: [bloodshot.Transform3D; 2], head: bloodshot.Transform3D, half: [bloodshot.Transform3D; 2], arm: [bloodshot.Transform3D; 4], hook: bloodshot.Transform3D, torch: bloodshot.Transform3D, tip: bloodshot.V3, eye: bloodshot.V3 }
+fn g_solve(p: GPose) -> Gantry {
+    let b = turn(p.body, p.turn.x, p.turn.y, p.turn.z); let h = turn(p.head, p.look.x, p.look.y, p.look.z); let o = Gantry { body: b, up: [b, b, b, b], low: [b, b, b, b], foot: [b, b, b, b], neck: [b, b], head: h, half: [h, h], arm: [b, b, b, b], hook: b, torch: b, tip: p.tip, eye: p.hook }
+    for k in 0..4u64 { let gx = if k < 2 { 1.0f32 } else { -1.0f32 }; let gz = if k % 2 == 0 { 1.0f32 } else { -1.0f32 }; let hip = b.point(v(2.25*gx, 0.15, 2.25*gz)); let toe = p.feet[k].add(v(0.0, 0.66, 0.0)); let out = b.vector(v(0.55*gx, 1.6, 0.9*gz)); let l = limb(hip, toe, G_UP, G_LOW, out, 1.0); o.up[k] = l[0]; o.low[k] = l[1]; o.foot[k] = at(toe) }
+    let n = limb(b.point(v(2.5, 0.5, 0.0)), h.point(v(-0.72, 0.1, 0.0)), G_NECK, G_NECK, v(0.0, 1.0, 0.0).add(b.x.mul(-0.4)), 1.0); o.neck[0] = n[0]; o.neck[1] = n[1]
+    for q in 0..2u64 { let f = if q == 0 { 1.0f32 } else { -1.0f32 }; let a = f*p.split*0.42; let c = std.f32.cos(a); let s = std.f32.sin(a); let e = v(-0.62, 0.0, 0.10*f); o.half[q] = h.compose(bloodshot.Transform3D { x: v(c, 0.0, s), y: v(0.0, 1.0, 0.0), z: v(-s, 0.0, c), origin: e.sub(v(c*e.x - s*e.z, 0.0, s*e.x + c*e.z)) }) }
+    let r = limb(b.point(v(1.6, 0.3, 2.3)), p.tip, G_ARM, G_FORE, v(0.0, 1.0, 0.0).add(b.z.mul(0.8)), 1.0); o.arm[0] = r[0]; o.arm[1] = r[1]; let l = limb(b.point(v(1.6, 0.3, -2.3)), p.torch, G_ARM, G_FORE, v(0.0, 1.0, 0.0).add(b.z.mul(-0.8)), 1.0); o.arm[2] = l[0]; o.arm[3] = l[1]; o.torch = bloodshot.Transform3D { origin: l[1].point(v(0.0, -G_FORE, 0.0)), ..l[1] }
+    o.hook = turn(p.hook, p.turn.x, p.tilt, 0.0); o.tip = r[1].point(v(0.0, -G_FORE, 0.0)); o
+}
+@derive(Copy)
+struct OmegaRig { body: PartId, up: PartId, low: PartId, foot: PartId, neck: PartId, half: [PartId; 2], skull: PartId, slit: bloodshot.MeshId, arm: PartId, fore: PartId, hook: PartId, link: bloodshot.MeshId, torch: PartId, flame: bloodshot.MeshId }
+fn omega_rig(mut g: bloodshot.Geometry3D) -> OmegaRig {
+    let slit = bloodshot.Mesh3D {}; slit.push_beveled_box(v(0.03, 1.0, 1.0), 0.010, 2, bloodshot.Transform3D {})
+    OmegaRig { body: load(mut g, "g body", g_body()), up: load(mut g, "g up", g_bone(G_UP, 0.95, 0.80, 1.0)), low: load(mut g, "g low", g_bone(G_LOW, 0.85, 0.42, 0.45)), foot: load(mut g, "g foot", g_foot()), neck: load(mut g, "g neck", g_bone(G_NECK, 0.62, 0.52, 0.0)), half: [load(mut g, "g half r", g_shell(1.0)), load(mut g, "g half l", g_shell(-1.0))], skull: load(mut g, "g skull", g_skull()), slit: g.add_named("slit", slit), arm: load(mut g, "g arm", g_bone(G_ARM, 0.72, 0.60, 0.6)), fore: load(mut g, "g fore", g_bone(G_FORE, 0.60, 0.34, 0.3)), hook: load(mut g, "g hook", g_hook()), link: g.add_named("link", g_link()), torch: load(mut g, "g torch", g_torch()), flame: g.add_named("flame", bloodshot.Mesh3D.lathe_profile([pr(0.0, 0.0), pr(0.055, -0.02), pr(0.075, -0.25), pr(0.050, -0.70), pr(0.0, -1.2)], bloodshot.LatheOptions { segments: 24u32, crease_deg: 60.0 })) }
+}
+fn put(mut s: bloodshot.Scene3D, q: PartId, a: bloodshot.Transform3D, b: bloodshot.Transform3D, m: [bloodshot.Material3D; 4]) { s.moving_instance_trs(q.shell, a, b, m[0].clone()); s.moving_instance_trs(q.frame, a, b, m[1].clone()); s.moving_instance_trs(q.steel, a, b, m[2].clone()); s.moving_instance_trs(q.lamp, a, b, m[3].clone()) }
+/// A place on the chain, 0 at the arm, 1 at the hook, with its sag.
+fn chain_at(g: Gantry, u: f32, slack: f32) -> bloodshot.V3 { mix3(g.tip, g.eye, u).add(v(0.0, -4.0*u*(1.0 - u)*slack, 0.0)) }
+fn draw_omega(r: OmegaRig, k: Skin, mut s: bloodshot.Scene3D, a: Gantry, b: Gantry, p: GPose, t: f32) {
+    let m = [bloodshot.Material3D { albedo: v(0.105, 0.108, 0.118), albedo_map: k.black, metallic: 0.75, roughness: 1.0, roughness_map: k.wet, clearcoat: 0.7, coat_roughness: 0.06 }, bloodshot.Material3D { albedo: v(0.040, 0.040, 0.044), metallic: 0.5, roughness: 1.0, roughness_map: k.wear, clearcoat: 0.3, coat_roughness: 0.1 }, bloodshot.Material3D { albedo: v(0.42, 0.41, 0.41), metallic: 1.0, roughness: 0.28 }, bloodshot.Material3D { albedo: v(0.02, 0.01, 0.01), emission: v(7.0, 0.55, 0.12).mul(0.4 + p.eyes) }]
+    put(mut s, r.body, a.body, b.body, m); for i in 0..4u64 { put(mut s, r.up, a.up[i], b.up[i], m); put(mut s, r.low, a.low[i], b.low[i], m); put(mut s, r.foot, a.foot[i], b.foot[i], m) }
+    for i in 0..2u64 { put(mut s, r.neck, a.neck[i], b.neck[i], m); put(mut s, r.half[i], a.half[i], b.half[i], m); put(mut s, r.arm, a.arm[2*i], b.arm[2*i], m); put(mut s, r.fore, a.arm[2*i + 1], b.arm[2*i + 1], m) }
+    put(mut s, r.skull, a.head, b.head, m); put(mut s, r.hook, a.hook, b.hook, m); put(mut s, r.torch, a.torch, b.torch, m)
+    // Nine narrow slots, never all the same: they read you from top to bottom.
+    for i in 0..9u64 { let y = -1.10 + 0.27*i.to_f32(); let scan = std.f32.sin(t*2.3 + i.to_f32()*0.75); let e = p.eyes*(0.45 + 0.75*clamp(scan, 0.0, 1.0)); let w = 0.13 + 0.05*std.f32.sin(i.to_f32()*2.1); let l = bloodshot.Transform3D { x: v(1.0, 0.0, 0.0), y: v(0.0, 0.050 + 0.018*scan, 0.0), z: v(0.0, 0.0, w), origin: v(0.80 - 0.10*std.f32.abs(y - 0.2), y, 0.0) }; s.moving_instance_trs(r.slit, a.head.compose(l), b.head.compose(l), bloodshot.Material3D { albedo: v(0.02, 0.0, 0.0), emission: v(34.0, 1.9, 0.35).mul(e) }) }
+    let far = a.tip.distance(a.eye); let slack = std.f32.max(0.0, (9.0 - far)*0.10); let n = std.f32.max(std.f32.min(far/0.315, 60.0), 2.0).to_u64()
+    for i in 0..n { let u = (i.to_f32() + 0.5)/n.to_f32(); let fr = [a, b]; let out = [bloodshot.Transform3D {}, bloodshot.Transform3D {}]
+        for e in 0..2u64 { let q = chain_at(fr[e], u, slack); let d = chain_at(fr[e], u - 0.01, slack).sub(chain_at(fr[e], u + 0.01, slack)).unit(); let x = d.cross(if std.f32.abs(d.y) > 0.9 { v(1.0, 0.0, 0.0) } else { v(0.0, 1.0, 0.0) }).unit(); let z = x.cross(d); out[e] = if i % 2 == 0 { bloodshot.Transform3D { x, y: d, z, origin: q } } else { bloodshot.Transform3D { x: z, y: d, z: x.mul(-1.0), origin: q } } }
+        s.moving_instance_trs(r.link, out[0], out[1], m[2].clone()) }
+    if p.flame > 0.01 { let l = bloodshot.Transform3D { x: v(1.0, 0.0, 0.0), y: v(0.0, p.flame, 0.0), z: v(0.0, 0.0, 1.0), origin: v(0.0, -1.36, 0.0) }; s.moving_instance_trs(r.flame, a.torch.compose(l), b.torch.compose(l), bloodshot.Material3D { emission: v(16.0, 34.0, 70.0) }) }
+}
+/// The split slotted head on the small body, a tenth of the crane head's size.
+fn draw_mask(r: OmegaRig, k: Skin, mut s: bloodshot.Scene3D, a: bloodshot.Transform3D, b: bloodshot.Transform3D, split: f32, eyes: f32, t: f32) {
+    let q = 0.104f32; let base = bloodshot.Transform3D { x: v(q, 0.0, 0.0), y: v(0.0, q, 0.0), z: v(0.0, 0.0, q), origin: v(0.012, 0.150, 0.0) }
+    let m = [bloodshot.Material3D { albedo: v(0.085, 0.092, 0.108), albedo_map: k.tint, metallic: 0.95, roughness: 1.0, roughness_map: k.wear, clearcoat: 0.45, coat_roughness: 0.09 }, bloodshot.Material3D { albedo: v(0.045, 0.045, 0.050), metallic: 0.7, roughness: 0.4 }, bloodshot.Material3D { albedo: v(0.50, 0.49, 0.47), metallic: 1.0, roughness: 0.24 }, bloodshot.Material3D { albedo: v(0.02, 0.0, 0.0), emission: v(8.0, 0.5, 0.1) }]
+    put(mut s, r.skull, a.compose(base), b.compose(base), m)
+    for i in 0..2u64 { let f = if i == 0 { 1.0f32 } else { -1.0f32 }; let g = f*split*0.42; let c = std.f32.cos(g); let n = std.f32.sin(g); let e = v(-0.62, 0.0, 0.10*f); let l = bloodshot.Transform3D { x: v(c, 0.0, n), y: v(0.0, 1.0, 0.0), z: v(-n, 0.0, c), origin: e.sub(v(c*e.x - n*e.z, 0.0, n*e.x + c*e.z)) }; put(mut s, r.half[i], a.compose(base).compose(l), b.compose(base).compose(l), m) }
+    for i in 0..9u64 { let y = -1.10 + 0.27*i.to_f32(); let scan = std.f32.sin(t*2.3 + i.to_f32()*0.75); let w = 0.13 + 0.05*std.f32.sin(i.to_f32()*2.1); let l = bloodshot.Transform3D { x: v(1.0, 0.0, 0.0), y: v(0.0, 0.050 + 0.018*scan, 0.0), z: v(0.0, 0.0, w), origin: v(0.80 - 0.10*std.f32.abs(y - 0.2), y, 0.0) }; s.moving_instance_trs(r.slit, a.compose(base).compose(l), b.compose(base).compose(l), bloodshot.Material3D { albedo: v(0.02, 0.0, 0.0), emission: v(34.0, 1.9, 0.35).mul(eyes*(0.45 + 0.75*clamp(scan, 0.0, 1.0))) }) }
+}

@@ -1,0 +1,142 @@
+/// Windows delivery: 10-bit card encoding, the software fallback, and 16-bit frames into the
+/// formats that promise more than 8 bits. The files are read back with ffprobe and ffmpeg.
+namespace bloodshot
+
+priv fn card_spec(size: u32) -> CanvasSpec {
+    let edge = if size == 64u32 { EvenPx(64u32) } else { EvenPx(256u32) }
+    CanvasSpec { width_px: edge, height_px: edge, fps: Fps(24u32), scale: BackingScale.OneX, ..CanvasSpec.hd1080p60() }
+}
+
+/// Encodes five grey frames and returns the note about the encoder.
+priv fn card_encode(path: str, spec: CanvasSpec, options: RenderOptions) -> str
+    needs { std.sys.Fs, std.sys.Process, Host } fails { Error } {
+    let frame: Vec<u8> = Vec.filled(spec.frame_bytes(), 128u8)
+    let enc = Encoder.open(path, spec, [], options)?
+    let note = enc.encoder_note.clone()
+    let failed: Option<Error> = try {
+        for _ in 0..5u64 { enc.write_frame(frame.view_of())? }
+        .None
+    } catch { e => .Some(e) }
+    if failed is .Some(e) { enc.abort(); fail e }
+    enc.close()?
+    note
+}
+
+priv fn card_run(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    let ran = std.sys.Process.run_status(cmd)?
+    "${ran.stdout}${ran.stderr}"
+}
+
+priv fn card_ffprobe(path: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    card_run("ffprobe", ["-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
+        "stream=codec_name,pix_fmt,color_range,color_space,color_transfer,color_primaries,r_frame_rate,nb_read_frames",
+        "-of", "default=nw=1", path.clone()])?
+}
+
+/// Distinct 16-bit red codes in the first decoded picture.
+priv fn card_red_levels(path: str, raw: str) -> u64 needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let _ = card_run("ffmpeg", ["-nostdin", "-y", "-v", "error", "-i", path.clone(), "-frames:v", "1",
+        "-pix_fmt", "rgb48le", "-f", "rawvideo", raw.clone()])?
+    let bytes = std.sys.Fs.read(raw)?
+    let px = bytes.view_of()
+    let seen: Vec<bool> = Vec.filled(65536, false)
+    let count: u64 = 0
+    for i in 0..(px.len / 6) {
+        let code = px[i * 6].to_u64() + px[i * 6 + 1].to_u64() * 256
+        if !seen[code] { seen[code] = true; count += 1 }
+    }
+    count
+}
+
+test "encoder card: nvenc 10-bit HEVC and AV1 args keep depth, tags and quality" {
+    let spec = CanvasSpec.hd1080p60()
+    for fmt in [Format.Mp4Hevc10, Format.Mp4Av1] {
+        let cmd = build_ffmpeg_cmd("o.mp4", spec, [], RenderOptions { format: fmt, backend: Backend.Nvenc, crf: 20u8 })
+        let av = cmd.args.view_of()
+        assert args_has_pair(av, "-c:v", if fmt is Format.Mp4Av1 { "av1_nvenc" } else { "hevc_nvenc" })
+        assert args_has_pair(av, "-pix_fmt", "p010le")
+        assert args_has_pair(av, "-cq", "20")
+        assert args_has_pair(av, "-color_trc", "bt709") && args_has_pair(av, "-color_range", "tv")
+        assert !args_contains(av, "-crf")
+    }
+}
+
+test "encoder card: explicit nvenc is never replaced, and Auto drafts fall back by name" {
+    if std.os.target_os() != 2u8 { return }
+    provide { std.sys.SystemFs, std.sys.SystemProcess, Host } {
+        let (pid, nonce) = std.sys.Fs.temp_seed("encoder-card")
+        let dir = "target/encoder-card-${pid}-${nonce}"
+        std.sys.Fs.make_dir_all(dir)?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+
+        // 64x64 is below every NVENC minimum, so these hold with or without an NVIDIA card.
+        let tiny = card_spec(64u32)
+        let refused = try { let _ = card_encode("$dir/no.mp4", tiny, RenderOptions { backend: Backend.Nvenc })?; "" } catch {
+            Error { detail, .. } => detail
+        }
+        assert refused.contains("nvenc was requested but cannot be used") && refused.contains("--backend ffmpeg")
+        assert !(std.sys.Fs.exists("$dir/no.mp4")?)
+        assert Host.encoder_memo("h264_nvenc nv12 64x64", 0u64) == 2u64
+        let grain = try {
+            let _ = card_encode("$dir/g.av1.mp4", tiny, RenderOptions { format: Format.Mp4Av1, backend: Backend.Nvenc, film_grain: 8u8 })?
+            ""
+        } catch { Error { detail, .. } => detail }
+        assert grain.contains("film grain")
+
+        let draft = card_encode("$dir/d.mp4", tiny, RenderOptions { draft: true })?
+        assert draft.starts_with("libx264 (software;")
+        let rate = card_encode("$dir/r.hevc.mp4", tiny, RenderOptions { format: Format.Mp4Hevc, video_bitrate_kbps: 800u32 })?
+        assert rate.starts_with("libx265 (software;")
+        for path in ["$dir/d.mp4", "$dir/r.hevc.mp4"] {
+            let info = card_ffprobe(path)?
+            assert info.contains("nb_read_frames=5") && info.contains("r_frame_rate=24/1")
+            assert info.contains("color_space=bt709") && info.contains("color_range=tv")
+        }
+
+        // The rest needs the card. A PC without one has already proved the fallback above.
+        let spec = card_spec(256u32)
+        if nvenc_problem(Format.Mp4Hevc10, spec) is .Some(why) {
+            assert why.contains("hevc_nvenc")
+            return
+        }
+        assert card_encode("$dir/a.mp4", spec, RenderOptions { draft: true })?.contains("NVIDIA")
+        let note = card_encode("$dir/a.10bit.mp4", spec, RenderOptions { format: Format.Mp4Hevc10, backend: Backend.Nvenc })?
+        assert note == "hevc_nvenc (NVIDIA card)"
+        let info = card_ffprobe("$dir/a.10bit.mp4")?
+        assert info.contains("codec_name=hevc") && info.contains("pix_fmt=yuv420p10le")
+        assert info.contains("nb_read_frames=5") && info.contains("r_frame_rate=24/1")
+        assert info.contains("color_range=tv") && info.contains("color_space=bt709")
+        assert info.contains("color_transfer=bt709") && info.contains("color_primaries=bt709")
+    }
+}
+
+test "encoder card: 10-bit HEVC and RGB16 files carry more than 8 bits from the Windows canvas" {
+    if std.os.target_os() != 2u8 { return }
+    provide {
+        std.sys.SystemFs, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Stdio.Capture, ui.WindowHost, Host, TextHost
+    } {
+        let (pid, nonce) = std.sys.Fs.temp_seed("deep-video")
+        let dir = "target/deep-video-${pid}-${nonce}"
+        std.sys.Fs.make_dir_all(dir)?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        // The scene does not ask for a deep canvas; the format does.
+        let scene = build_deep_gradient_scene(false, false, 1u8, 0u16)
+        let levels: [u64; 3] = [0; 3]
+        let paths: [str; 3] = ["$dir/g.rgb.mov", "$dir/g.10bit.mp4", "$dir/g.rgb16.mov"]
+        for i in 0..3u64 {
+            let render = RenderOptions { format: format_from_path(paths[i]), backend: Backend.Ffmpeg, crf: 4u8, verify_before_render: false }
+            let _ = render_video_with(scene, scene.spec, paths[i], VideoRenderOptions { end_frame: 3, render, include_audio: false })?
+            levels[i] = card_red_levels(paths[i], "$dir/g.raw")?
+        }
+        let hevc = card_ffprobe(paths[1])?
+        assert hevc.contains("pix_fmt=yuv420p10le") && hevc.contains("nb_read_frames=3") && hevc.contains("r_frame_rate=30/1")
+        let wide = card_ffprobe(paths[2])?
+        assert wide.contains("pix_fmt=rgb48be") && wide.contains("color_range=pc") && wide.contains("nb_read_frames=3")
+        std.sys.Stdio.eprintln("levels ${levels[0]} ${levels[1]} ${levels[2]}")
+        assert levels[0] <= 256
+        assert levels[1] > 300
+        assert levels[2] > 512
+    }
+}

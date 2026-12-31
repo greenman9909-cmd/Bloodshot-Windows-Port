@@ -1,0 +1,59 @@
+diff --git a/src/conv.rs b/src/conv.rs
+index f7e51f9..639906f 100644
+--- a/src/conv.rs
++++ b/src/conv.rs
+@@ -475,13 +475,25 @@ pub(crate) unsafe fn map_device_descriptor<'a>(
+     wgt::DeviceDescriptor<wgc::Label<'a>>,
+     Option<UncapturedErrorCallback>,
+ ) {
++    let required_features = map_features(make_slice(
++        des.requiredFeatures,
++        des.requiredFeatureCount,
++    ));
++    // Blood: asking for ray queries is the opt-in; it also needs the limits.
++    let rays = required_features.contains(wgt::Features::EXPERIMENTAL_RAY_QUERY);
++    let base_limits = if rays {
++        // A shutter needs one scene per time slot; bsRaySupported checks this.
++        wgt::Limits {
++            max_acceleration_structures_per_shader_stage: crate::rays::SCENES_PER_STAGE,
++            ..base_limits.using_minimum_supported_acceleration_structure_values()
++        }
++    } else {
++        base_limits
++    };
+     (
+         wgt::DeviceDescriptor {
+             label: string_view_into_label(des.label),
+-            required_features: map_features(make_slice(
+-                des.requiredFeatures,
+-                des.requiredFeatureCount,
+-            )),
++            required_features,
+             required_limits: match unsafe { des.requiredLimits.as_ref() } {
+                 Some(required_limits) => unsafe {
+                     follow_chain!(
+@@ -494,7 +506,11 @@ pub(crate) unsafe fn map_device_descriptor<'a>(
+             // TODO(wgpu.h)
+             memory_hints: Default::default(),
+             trace: Default::default(),
+-            experimental_features: wgt::ExperimentalFeatures::disabled(),
++            experimental_features: if rays {
++                unsafe { wgt::ExperimentalFeatures::enabled() }
++            } else {
++                wgt::ExperimentalFeatures::disabled()
++            },
+         },
+         match des.uncapturedErrorCallbackInfo.callback {
+             None => None,
+diff --git a/src/lib.rs b/src/lib.rs
+index ba92673..4bdf529 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -32,6 +32,7 @@ use crate::conv::map_primitive_state;
+ 
+ pub mod conv;
+ pub mod logging;
++pub mod rays;
+ pub mod unimplemented;
+ pub mod utils;
+ 

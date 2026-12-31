@@ -4,6 +4,8 @@
 const nearestShadow=2u|256u;
 fn reflectionMask(link:f32)->u32 {return 4u|(4u<<u32(link));}
 struct Hit { t:f32, uv:vec2f, id:u32, index:u32, }
+// Mirrors pt_is_holdout in world.h (BS_DRAW_HOLDOUT_BIT).
+fn isHoldout(m:Object)->bool {return abs(m.pbr.w)>65536.;}
 // Invocation-local coverage seed. Match the CPU ray_cov_key/alpha_covered
 // contract; all shadow, continuation and probe rays get a deterministic
 // decision from the same world ray, triangle id and sample seed.
@@ -16,8 +18,9 @@ fn rayCoverage(r:Ray)->u32 {
     return coverageKey ^ hash32(vx^vy^vz);
 }
 fn alphaCovered(id:u32,ix:u32,uv:vec2f,key:u32)->bool {
-    let m=objects[id];let binding=abs(m.pbr.w)-1.;
-    // Holdout remains unsupported and is rejected in host pt_layout.
+    let m=objects[id];var binding=abs(m.pbr.w)-1.;
+    // The magnitude also carries the holdout bit above the map binding.
+    if(hasHoldout && binding>=65536.) {binding-=65536.;}
     if(binding<=0.){return true;}
     let a=vertexAt(indexAt(ix)).b.zw;
     let b=vertexAt(indexAt(ix+1u)).b.zw;
@@ -69,7 +72,15 @@ fn srtEval(q0:vec4f,q1:vec4f,s0:vec3f,s1:vec3f,t:f32)->mat3x3f {
         vec3f(2.*(xy-wz),1.-2.*(xx+zz),2.*(yz+wx))*sc.y,
         vec3f(2.*(xz+wy),2.*(yz-wx),1.-2.*(xx+yy))*sc.z);
 }
-fn pose(id:u32,t:f32)->Pose {
+// Hardware scenes hold objects at fixed shutter slots. Snapping is idempotent,
+// so every user of a shutter time agrees with the structure the ray saw.
+fn raySlot(t:f32)->u32 {return u32(clamp(t,0.,.99999)*f32(raySlots));}
+fn slotTime(t:f32)->f32 {
+    if(raySlots==1u) {return t;}
+    return (f32(raySlot(t))+.5)/f32(raySlots);
+}
+fn pose(id:u32,time:f32)->Pose {
+    let t=slotTime(time);
     let m=objects[id];
     if(m.closeOffset.w==0.) {
         return Pose(mat3x3f(m.x.xyz,m.y.xyz,m.z.xyz),mat3x3f(m.nx.xyz,m.ny.xyz,m.nz.xyz),m.offset.xyz);
@@ -116,7 +127,7 @@ fn closeOffset(span:u32)->u32 {
 fn position(id:u32,delta:u32,t:f32)->vec3f {
     let a=vertexAt(id).a.xyz;
     if(delta==0u) {return a;}
-    return a+(vertexAt(id+delta).a.xyz-a)*t;
+    return a+(vertexAt(id+delta).a.xyz-a)*slotTime(t);
 }
 fn normal(id:u32,delta:u32,t:f32)->vec3f {
     let a=vec3f(vertexAt(id).a.w,vertexAt(id).b.xy);
@@ -205,7 +216,7 @@ fn sphereTint(bits:u32)->vec3f {
 fn sphereQuat(q:vec4f,v:vec3f)->vec3f {
     let t=2.*cross(q.xyz,v);return v+q.w*t+cross(q.xyz,t);
 }
-fn traverse(r:Ray,t:f32,mask:u32,start:f32,end:f32)->Hit {
+fn traverseRope(r:Ray,t:f32,mask:u32,start:f32,end:f32)->Hit {
     var h=Hit(end,vec2f(0),none,none);
     var key=0u;if(hasAlpha){key=rayCoverage(r);}
     let inv=inverseDirection(r.d);
@@ -241,6 +252,113 @@ fn traverse(r:Ray,t:f32,mask:u32,start:f32,end:f32)->Hit {
                 let count=indexAt(b.list);
                 for(var u=0u;u<count;u++) {
                     let ix=b.list+4u*u+1u;
+                    let va=position(indexAt(ix),delta,t)-o;
+                    let vb=position(indexAt(ix+1u),delta,t)-o;
+                    let vc=position(indexAt(ix+2u),delta,t)-o;
+                    let pa=vec2f(va[kx]-sx*va[kz],va[ky]-sy*va[kz]);
+                    let pb=vec2f(vb[kx]-sx*vb[kz],vb[ky]-sy*vb[kz]);
+                    let pc=vec2f(vc[kx]-sx*vc[kz],vc[ky]-sy*vc[kz]);
+                    let u0=wtEdge(pc,pb);
+                    let u1=wtEdge(pa,pc);
+                    let u2=wtEdge(pb,pa);
+                    if((u0<0. || u1<0. || u2<0.) && (u0>0. || u1>0. || u2>0.)) {continue;}
+                    let det=u0+u1+u2;
+                    if(det==0.) {continue;}
+                    let dist=(u0*(sz*va[kz])+u1*(sz*vb[kz])+u2*(sz*vc[kz]))/det;
+                    if(!(dist>start && dist<=h.t)) {continue;}
+                    if(dist==h.t && (id>h.id || (id==h.id && indexAt(ix+3u)>=indexAt(h.index+3u)))) {continue;}
+                    let uv=vec2f(u1/det,u2/det);
+                    if(hasAlpha && !alphaCovered(id,ix,uv,key)){continue;}
+                    h=Hit(dist,uv,id,ix);
+                    if(mask==2u) {return h;}
+                }
+            }
+        }
+    }
+    if(hasSphere){return sphereTraverse(r,t,mask,start,h);}
+    return h;
+}
+// Nearest-first walk of the same nodes. In depth-first order a left child
+// follows its parent and its escape link is the right child, so no extra
+// data is needed. Hits resolve ties by draw and triangle, never by visit
+// order: this returns exactly what the rope walk returns.
+fn enter(b:Node,o:vec3f,inv:vec3f,end:f32)->f32 {
+    let p=(b.low-o)*inv;let q=(b.high-o)*inv;
+    let near=max(0.,peak(min(p,q)));
+    return select(-1.,near,near<=min(end,-peak(-max(p,q)))*1.0000004);
+}
+var<private> walkNode:array<u32,90>;
+var<private> walkNear:array<f32,90>;
+fn traverse(r:Ray,t:f32,mask:u32,start:f32,end:f32)->Hit {
+    if(hardwareRays) {
+        let found=traverseRays(r,t,mask,start,end);
+        if(hasSphere) {return sphereTraverse(r,t,mask,start,found);}
+        return found;
+    }
+    if(ropeWalk) {return traverseRope(r,t,mask,start,end);}
+    var h=Hit(end,vec2f(0),none,none);
+    var key=0u;if(hasAlpha){key=rayCoverage(r);}
+    let inv=inverseDirection(r.d);
+    var top=0u;
+    if(cam.top!=none && enter(nodeAt(cam.top),r.o,inv,h.t)>=0.) {walkNode[0]=cam.top;walkNear[0]=0.;top=1u;}
+    while(top!=0u) {
+        top--;
+        if(walkNear[top]>h.t*1.0000004) {continue;}
+        var i=walkNode[top];
+        var a=nodeAt(i);
+        var open=true;
+        while(a.list==none) {
+            let l=nodeAt(i+1u);let ri=l.escape;let rn=nodeAt(ri);
+            let ta=enter(l,r.o,inv,h.t);let tb=enter(rn,r.o,inv,h.t);
+            if(ta<0. && tb<0.) {open=false;break;}
+            let right=ta<0. || (tb>=0. && tb<ta);
+            if(ta>=0. && tb>=0.) {
+                walkNode[top]=select(ri,i+1u,right);walkNear[top]=select(tb,ta,right);top++;
+            }
+            if(right) {i=ri;a=rn;} else {i=i+1u;a=l;}
+        }
+        if(!open) {continue;}
+        let n=indexAt(a.list);
+        for(var j=1u;j<=n;j++) {
+            let id=indexAt(a.list+j);
+            if((objects[id].mask&mask)==0u) {continue;}
+            let delta=closeOffset(objects[id].span);
+            let m=pose(id,t);
+            let o=(r.o-m.origin)*m.dual;
+            let d=r.d*m.dual;
+            let invD=inverseDirection(d);
+            let ad=abs(d);
+            let kz=select(select(2u,1u,ad.y>=ad.z),0u,ad.x>=ad.y && ad.x>=ad.z);
+            var kx=select(kz+1u,0u,kz==2u);
+            var ky=select(kx+1u,0u,kx==2u);
+            let dz=d[kz];
+            if(dz==0.) {continue;}
+            if(dz<0.) {let tmp=kx;kx=ky;ky=tmp;}
+            let sz=1./dz;let sx=d[kx]*sz;let sy=d[ky]*sz;
+            let mesh=objects[id].mesh;
+            if(mesh==none || enter(nodeAt(mesh),o,invD,h.t)<0.) {continue;}
+            let base=top;
+            walkNode[top]=mesh;walkNear[top]=0.;top++;
+            while(top!=base) {
+                top--;
+                if(walkNear[top]>h.t*1.0000004) {continue;}
+                var k=walkNode[top];
+                var c=nodeAt(k);
+                var hit=true;
+                while(c.list==none) {
+                    let l=nodeAt(k+1u);let ri=l.escape;let rn=nodeAt(ri);
+                    let ta=enter(l,o,invD,h.t);let tb=enter(rn,o,invD,h.t);
+                    if(ta<0. && tb<0.) {hit=false;break;}
+                    let right=ta<0. || (tb>=0. && tb<ta);
+                    if(ta>=0. && tb>=0.) {
+                        walkNode[top]=select(ri,k+1u,right);walkNear[top]=select(tb,ta,right);top++;
+                    }
+                    if(right) {k=ri;c=rn;} else {k=k+1u;c=l;}
+                }
+                if(!hit) {continue;}
+                let count=indexAt(c.list);
+                for(var u=0u;u<count;u++) {
+                    let ix=c.list+4u*u+1u;
                     let va=position(indexAt(ix),delta,t)-o;
                     let vb=position(indexAt(ix+1u),delta,t)-o;
                     let vc=position(indexAt(ix+2u),delta,t)-o;

@@ -1,0 +1,59 @@
+/// A torn war cloak: a real cloth (XPBD), hung from the shoulders of the posed body, blown by the storm, simulated once when the film starts and then replayed at any moment.
+namespace bloodshot.fever
+
+const CAPE_X: u64 = 24
+const CAPE_Y: u64 = 32
+fn cape_mesh() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    for j in 0..(CAPE_Y + 1) { let d = j.to_f32()/CAPE_Y.to_f32(); for i in 0..(CAPE_X + 1) { let a = i.to_f32()/CAPE_X.to_f32()*2.0 - 1.0; let w = mix(0.27, 0.56, std.f32.pow(d, 0.8)); let hem = 1.06 - 0.10*a*a + 0.075*std.f32.sin(a*17.0 + 0.6)*d + 0.05*std.f32.sin(a*41.0)*d; m.positions.push(v(-0.02 - 0.05*std.f32.cos(a*14.0)*d, -hem*d, a*w)); m.normals.push(v(-1.0, 0.0, 0.0)); m.uvs.push(uv(a*2.0, d*4.0)) } }
+    let w = (CAPE_X + 1).to_u32(); for j in 0..CAPE_Y.to_u32() { for i in 0..CAPE_X.to_u32() { let k = j*w + i; for q in [k, k + 1u32, k + w, k + 1u32, k + w + 1u32, k + w] { m.indices.push(q) } } }
+    m
+}
+/// Where column `i` of the collar sits on the chest frame.
+fn collar(ch: bloodshot.Transform3D, i: u64) -> bloodshot.V3 { let a = i.to_f32()/CAPE_X.to_f32()*2.0 - 1.0; ch.point(v(-0.176 + 0.105*a*a*a*a, 0.500 - 0.040*a*a, 0.235*a)) }
+fn capsule(id: u32, a: bloodshot.V3, b: bloodshot.V3, r: f32) -> bloodshot.XpbdCollider {
+    let d = b.sub(a); let n = d.unit(); let axis = v(0.0, 1.0, 0.0).cross(n); let l = axis.length(); let q = if l < 0.001 { bloodshot.RigidQuat {} } else { bloodshot.RigidQuat.from_axis_angle(axis.mul(1.0/l), std.f32.acos(clamp(n.y, -1.0, 1.0))) }
+    bloodshot.XpbdCollider { id, shape: .Capsule { radius: r, half_height: d.length()*0.5 }, position: a.add(b).mul(0.5), rotation: q, friction: 0.25 }
+}
+fn cape_body(b: Bones, h: bloodshot.V3) -> Vec<bloodshot.XpbdCollider> {
+    let o: Vec<bloodshot.XpbdCollider> = []; let c = b.m[1]; o.push(capsule(1u32, c.point(v(-0.01, 0.05, 0.0)).sub(h), c.point(v(-0.01, 0.38, 0.0)).sub(h), 0.180)); o.push(capsule(2u32, c.point(v(-0.02, 0.36, -0.17)).sub(h), c.point(v(-0.02, 0.36, 0.17)).sub(h), 0.150)); o.push(capsule(3u32, b.m[0].point(v(0.0, 0.0, -0.07)).sub(h), b.m[0].point(v(0.0, 0.0, 0.07)).sub(h), 0.185))
+    for i in 0..2u64 { let t = b.m[7 + i]; o.push(capsule(4u32 + i.to_u32(), t.point(v(0.0, -0.03, 0.0)).sub(h), t.point(v(0.0, -0.46, 0.0)).sub(h), 0.135)); let q = b.m[9 + i]; o.push(capsule(6u32 + i.to_u32(), q.point(v(0.0, -0.02, 0.0)).sub(h), q.point(v(0.0, -0.44, 0.0)).sub(h), 0.080)); let u = b.m[3 + i]; o.push(capsule(8u32 + i.to_u32(), u.point(v(0.0, -0.05, 0.0)).sub(h), u.point(v(0.0, -0.30, 0.0)).sub(h), 0.105)) }
+    o
+}
+struct Cape { id: Vec<bloodshot.MeshId>, first: Vec<u64>, from: u64, to: u64, tint: bloodshot.Map3D, weave: bloodshot.Map3D }
+fn hips(q: Now, who: u64) -> bloodshot.V3 { q.a.point(v(0.0, 1.02, 0.0)) }
+fn bones_of(q: Now, who: u64) -> Bones { man(q).b }
+/// Heavy wool with worn threads: crimson, indigo and dark lining in quarters of one map.
+fn cape_maps(mut g: bloodshot.Geometry3D) -> [bloodshot.Map3D; 2] fails { bloodshot.Error } {
+    let n = 1024u32; let a = bloodshot.fbm_tile(n, n, 9u32, 6u32, 301u32); let c = bloodshot.Color2D.zeros(n, n); let h = bloodshot.Field2D.fill(n, n, 0.5); let f = bloodshot.fbm_tile(n, n, 60u32, 4u32, 305u32)
+    for j in 0..n { for i in 0..n { let k = (j*n + i).to_u64(); let row = j.to_f32()/n.to_f32()/0.9; let d = (0.45 + 1.0*a.data[k])*(1.0 - 0.45*ramp(0.55, 1.0, row)); let q = i/256u32; let p = if q == 0u32 { v(0.30, 0.016, 0.014) } else if q == 1u32 { v(0.020, 0.018, 0.020) } else if q == 2u32 { v(0.024, 0.052, 0.13) } else { v(0.016, 0.020, 0.030) }; c.set(i, j, bloodshot.Rgba2D { r: p.x*d, g: p.y*d, b: p.z*d, a: 1.0 }); h.data[k] = 0.62*f.data[k] + 0.19*std.f32.sin(i.to_f32()*1.571) + 0.19*std.f32.sin(j.to_f32()*1.571) } }
+    [c.upload_linear(mut g)?, h.to_normal(1.2, .Repeat).upload_normal16(mut g)?]
+}
+/// The sheet as a thin shell: canvas out, lining in.
+fn shell(p: Vec<bloodshot.V3>, n: Vec<bloodshot.V3>, a: u64) -> Vec<bloodshot.V3> { let o: Vec<bloodshot.V3> = []; let count = (CAPE_X + 1)*(CAPE_Y + 1); for s in 0..2u64 { for k in 0..count { o.push(p[a + k].add(n[a + k].mul(if s == 0 { 0.0f32 } else { LINING }))) } }; o }
+fn shell_n(n: Vec<bloodshot.V3>, a: u64) -> Vec<bloodshot.V3> { let o: Vec<bloodshot.V3> = []; let count = (CAPE_X + 1)*(CAPE_Y + 1); for s in 0..2u64 { for k in 0..count { o.push(n[a + k].mul(if s == 0 { 1.0f32 } else { -1.0f32 })) } }; o }
+fn shell_mesh(who: u64) -> bloodshot.Mesh3D { let r = cape_mesh(); let m = bloodshot.Mesh3D {}; let count = r.positions.len(); for s in 0..2u64 { for k in 0..count { m.positions.push(r.positions[k]); m.normals.push(r.normals[k]); let i = (k % (CAPE_X + 1)).to_f32()/CAPE_X.to_f32(); let j = (k/(CAPE_X + 1)).to_f32()/CAPE_Y.to_f32(); m.uvs.push(uv(0.03 + 0.19*i + 0.25*s.to_f32() + 0.5*who.to_f32(), 0.9*j)) } }; for s in 0..2u64 { for q in 0..(r.indices.len()/3) { let o = (s*count).to_u32(); let a = r.indices[3*q] + o; let b = r.indices[3*q + 1] + o; let c = r.indices[3*q + 2] + o; m.indices.push(a); if s == 0 { m.indices.push(b); m.indices.push(c) } else { m.indices.push(c); m.indices.push(b) } } }; m }
+/// Every shot gets its own second of settling, then runs through. Frames outside the window are not kept.
+fn bake(mut g: bloodshot.Geometry3D, maps: [bloodshot.Map3D; 2], who: u64, from: u64, to: u64) -> Cape fails { bloodshot.Error } {
+    let c = Cape { id: [], first: [], from, to, tint: maps[0], weave: maps[1] }; let count = (CAPE_X + 1)*(CAPE_Y + 1); let rest = cape_mesh(); let base = g.add_named("cape", shell_mesh(who))
+    for i in 0..SHOTS {
+        c.first.push(c.id.len()); if CUT[i + 1] <= from || CUT[i] > to { continue }
+        let t0 = start(i); let frames = CUT[i + 1] - CUT[i] + 1; let ps: Vec<bloodshot.V3> = []; let ns: Vec<bloodshot.V3> = []
+        let w = bloodshot.XpbdWorld.new(bloodshot.XpbdConfig { substeps: 7u32, solver_iters: 1u32, damping: 0.35, self_collision: false, max_speed: 80.0 })
+        let q = now(t0, i); let h = hips(q, who); let b = bones_of(q, who); let ch = b.m[1]; let mesh = cape_mesh(); for k in 0..count { let p = rest.positions[k]; mesh.positions[k] = ch.point(v(p.x - 0.16, p.y + 0.50, p.z)).sub(h) }
+        let body = w.add_cloth_mesh(mesh, bloodshot.ClothMaterial { density: 0.60, thickness: 0.012, stretch_compliance: 1.0e-6, shear_compliance: 4.0e-5, bend_compliance: 14.0, drag: 1.15, lift: 0.45, friction: 0.2 })
+        for k in 0..(CAPE_X + 1) { w.pin(k.to_u32()) }
+        let cs = cape_body(b, h); for x in cs { w.push_collider(x) }
+        for f in 0..(frames + 22) { let at0 = if f < 22 { 0.0f32 } else { (f - 22).to_f32()/24.0 }
+            if f >= 22 { let m = w.to_mesh(body); for k in 0..count { ps.push(m.positions[k]); ns.push(m.normals[k]) } }
+            for e in 0..3u64 { let t = if f < 22 { t0 } else { t0 + at0 + (e + 1).to_f32()/72.0 }; let q = now(t, i); let h = hips(q, who); let d = 1.0/72.0; let vel = hips(now(t + d, i), who).sub(hips(now(t, i), who)).mul(1.0/d); let sp = vel.length(); let air = vel.mul(-std.f32.min(1.0, 23.0/std.f32.max(sp, 0.01))).add(v(3.6, 0.5, -0.9))
+                w.set_wind(bloodshot.XpbdWind { velocity: air, gust_strength: 2.2 + 0.22*std.f32.min(sp, 25.0), gust_frequency_hz: 2.2 + 0.10*std.f32.min(sp, 25.0), gust_scale: 1.9 })
+                let b = bones_of(q, who); for k in 0..(CAPE_X + 1) { w.set_pin_target(k.to_u32(), collar(b.m[1], k).sub(h)) }; let cs = cape_body(b, h); let n = 0u32; for x in cs { w.set_collider(n, x); n += 1u32 }; w.step(d) } }
+        for f in 0..(frames - 1) { let m = shell_mesh(who); let a = shell(ps, ns, f*count); let b = shell(ps, ns, (f + 1)*count); let na = shell_n(ns, f*count); let nb = shell_n(ns, (f + 1)*count); let pb: Vec<bloodshot.V3> = []; let nm: Vec<bloodshot.V3> = []; for k in 0..(2*count) { m.positions[k] = a[k]; m.normals[k] = na[k]; pb.push(mix3(a[k], b[k], 0.5)); nm.push(mix3(na[k], nb[k], 0.5).unit()) }
+            let id = base; if CUT[i] + f >= from && CUT[i] + f <= to { id = g.shutter_mesh_shared_topology(move m, pb, nm, base)? }; c.id.push(id) }
+    }
+    c
+}
+const LINING: f32 = -0.007
+fn draw_cape(c: Cape, mut s: bloodshot.Scene3D, i: u64, u: f32, a: bloodshot.V3, b: bloodshot.V3) { let n = std.num.min((u*24.0 + 0.01).to_u64(), CUT[i + 1] - CUT[i] - 1); let k = c.first[i] + n; if k < c.id.len() { s.moving_instance_trs(c.id[k], at(a), at(b), bloodshot.Material3D { albedo: v(1.0, 1.0, 1.0), albedo_map: c.tint, normal_map: c.weave, normal_strength: 0.6, roughness: 0.70, clearcoat: 0.20, coat_roughness: 0.25 }) } }
+

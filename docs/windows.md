@@ -32,3 +32,5 @@ $env:BLOODSHOT_TRACE = "wgpu"
 Check the diagnostic lines for the **actual adapter** and an explicit `trace: wgpu`. A Vulkan device name alone is not evidence that path tracing used it; compositing can use a GPU even during CPU tracing. A failure is not a GPU result. Cold shader startup can dominate a short run.
 
 For a second fixture, build `b3d_fog`, use the corresponding executable, set `BLOODSHOT_SPP=8`, use 128×72 and request `f48`. [The checked-in comparisons](images/) were built with these deterministic synthetic scenes. For timing, use the [benchmark protocol](benchmarks.md); never overwrite your reference frames.
+
+**Next:** [the fast path](fast-path.md) adds the RTX ray cores and the denoiser. The five example films build the same way: `./scripts/bloodshot build race` in Git Bash.

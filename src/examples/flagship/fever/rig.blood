@@ -1,0 +1,164 @@
+/// Bones, armour plates and joints shared by both machines.
+namespace bloodshot.fever
+
+fn pr(r: f32, h: f32) -> bloodshot.Profile3D { bloodshot.profile3d(r, h) }
+/// One cross-section of a limb: a superellipse at height `y`.
+@derive(Copy)
+struct Ring { y: f32, x: f32, rx: f32, rz: f32, n: f32 }
+fn ring(y: f32, x: f32, rx: f32, rz: f32, n: f32) -> Ring { Ring { y, x, rx, rz, n } }
+
+fn ring_at(h: [Ring], y: f32) -> Ring {
+    let last = h.len() - 1
+    let i = 0u64
+    while i + 2 <= last && h[i + 1].y < y { i = i + 1 }
+    let a = h[i]; let b = h[i + 1]
+    let t = clamp((y - a.y) / (b.y - a.y), 0.0, 1.0)
+    let k = mix(t, t*t*(3.0 - 2.0*t), 0.45)
+    Ring { y, x: mix(a.x, b.x, k), rx: mix(a.rx, b.rx, k), rz: mix(a.rz, b.rz, k), n: mix(a.n, b.n, k) }
+}
+fn bow(c: f32, n: f32) -> f32 { let p = std.f32.pow(std.f32.abs(c), 2.0 / n); if c < 0.0 { -p } else { p } }
+fn on_hull(h: [Ring], a: f32, y: f32) -> bloodshot.V3 {
+    let r = ring_at(h, y)
+    v(r.x + r.rx*bow(std.f32.cos(a), r.n), y, r.rz*bow(std.f32.sin(a), r.n))
+}
+
+/// Samples across one plate: close together at the bevels, even in the middle.
+fn spread(lo: f32, hi: f32, edge: f32, mid: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let e = std.f32.min(edge, (hi - lo)*0.45)
+    let q = [0.0f32, 0.12f32, 0.32f32, 0.62f32]
+    for i in 0..4u64 { out.push(lo + e*q[i]) }
+    for i in 0..(mid + 1) { out.push(mix(lo + e, hi - e, i.to_f32()/mid.to_f32())) }
+    for i in 0..4u64 { out.push(hi - e*q[3 - i]) }
+    out
+}
+fn dome(d: f32, b: f32) -> f32 { let t = clamp(1.0 - d/b, 0.0, 1.0); std.f32.sqrt(std.f32.max(0.0, 1.0 - t*t)) }
+
+/// A bevelled armour plate wrapped on the hull, between two angles and two heights.
+/// `rib` presses a groove across the middle.
+fn plate(mut m: bloodshot.Mesh3D, h: [Ring], a0: f32, a1: f32, y0: f32, y1: f32, lift: f32, rib: bool) {
+    let mid = on_hull(h, (a0 + a1)*0.5, (y0 + y1)*0.5)
+    let wide = on_hull(h, a0, (y0 + y1)*0.5).distance(mid) + mid.distance(on_hull(h, a1, (y0 + y1)*0.5))
+    let edge = std.f32.max(lift*0.9, 0.004)
+    let per = (a1 - a0) / std.f32.max(wide, 0.001)
+    let us = spread(a0, a1, edge*per, 14); let ws = spread(y0, y1, edge, 12)
+    let nu = us.len(); let nw = ws.len()
+    let pts: Vec<bloodshot.V3> = []
+    for j in 0..nw {
+        for i in 0..nu {
+            let a = us[i]; let y = ws[j]
+            let p = on_hull(h, a, y)
+            let da = on_hull(h, a + 0.01, y).sub(on_hull(h, a - 0.01, y))
+            let dy = on_hull(h, a, y + 0.004).sub(on_hull(h, a, y - 0.004))
+            let n = dy.cross(da).unit()
+            let d1 = std.f32.min(a - a0, a1 - a)/per; let d2 = std.f32.min(y - y0, y1 - y)
+            let up = lift*dome(d1, edge)*dome(d2, edge)
+            if rib { let g = std.f32.abs(y - mix(y0, y1, 0.5)); if g < 0.007 { up = up - lift*0.55*(1.0 - g/0.007) } }
+            pts.push(p.add(n.mul(up)))
+        }
+    }
+    let base = m.positions.len().to_u32()
+    for j in 0..nw {
+        for i in 0..nu {
+            let i0 = if i == 0 { 0u64 } else { i - 1 }; let i1 = if i + 1 == nu { i } else { i + 1 }
+            let j0 = if j == 0 { 0u64 } else { j - 1 }; let j1 = if j + 1 == nw { j } else { j + 1 }
+            let n = pts[j1*nu + i].sub(pts[j0*nu + i]).cross(pts[j*nu + i1].sub(pts[j*nu + i0])).unit()
+            m.positions.push(pts[j*nu + i]); m.normals.push(n)
+            m.uvs.push(bloodshot.UV3D { u: us[i]*0.30 + y0, v: ws[j]*1.6 + a0 })
+        }
+    }
+    let w = nu.to_u32()
+    for j in 0..(nw - 1) {
+        for i in 0..(nu - 1) {
+            let k = base + (j*nu + i).to_u32()
+            m.indices.push(k); m.indices.push(k + w); m.indices.push(k + 1u32)
+            m.indices.push(k + 1u32); m.indices.push(k + w); m.indices.push(k + w + 1u32)
+        }
+    }
+}
+/// The same plate on the left and on the right.
+fn pair(mut m: bloodshot.Mesh3D, h: [Ring], a0: f32, a1: f32, y0: f32, y1: f32, lift: f32, rib: bool) {
+    plate(mut m, h, a0, a1, y0, y1, lift, rib)
+    plate(mut m, h, -a1, -a0, y0, y1, lift, rib)
+}
+/// The dark structure under the plates.
+fn core(mut m: bloodshot.Mesh3D, h: [Ring], y0: f32, y1: f32) {
+    let tau = 6.2831853f32
+    let base = m.positions.len().to_u32()
+    for j in 0..17u64 {
+        for i in 0..41u64 {
+            let y = mix(y0, y1, j.to_f32()/16.0); let a = tau*i.to_f32()/40.0
+            let p = on_hull(h, a, y)
+            let da = on_hull(h, a + 0.01, y).sub(on_hull(h, a - 0.01, y)); let dy = on_hull(h, a, y + 0.004).sub(on_hull(h, a, y - 0.004))
+            m.positions.push(p); m.normals.push(dy.cross(da).unit()); m.uvs.push(bloodshot.UV3D { u: a*0.3, v: y*1.6 })
+        }
+    }
+    for j in 0..16u32 { for i in 0..40u32 {
+        let k = base + j*41u32 + i
+        m.indices.push(k); m.indices.push(k + 41u32); m.indices.push(k + 1u32)
+        m.indices.push(k + 1u32); m.indices.push(k + 41u32); m.indices.push(k + 42u32)
+    } }
+}
+fn tube(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, r: f32) { m.push_tube(a, b, bloodshot.TubeOptions { r0: r, r1: r, segments: 18, cap: true }) }
+/// A round joint whose axle runs left to right.
+fn hinge(mut m: bloodshot.Mesh3D, at: bloodshot.V3, r: f32, half: f32) {
+    let path = [pr(0.0, -half), pr(r*0.55, -half), pr(r*0.60, -half + 0.006), pr(r*0.88, -half + 0.006), pr(r, -half + 0.016)
+                pr(r, -half*0.35), pr(r*0.93, -half*0.30), pr(r*0.93, half*0.30), pr(r, half*0.35)
+                pr(r, half - 0.016), pr(r*0.88, half - 0.006), pr(r*0.60, half - 0.006), pr(r*0.55, half), pr(0.0, half)]
+    let l = bloodshot.Mesh3D.lathe_profile(path, bloodshot.LatheOptions { segments: 48u32, crease_deg: 32.0 })
+    m.push_mesh(l, bloodshot.Transform3D { x: v(1.0, 0.0, 0.0), y: v(0.0, 0.0, 1.0), z: v(0.0, -1.0, 0.0), origin: at })
+}
+fn box(mut m: bloodshot.Mesh3D, at: bloodshot.V3, size: bloodshot.V3, soft: f32) { m.push_beveled_box(size, soft, 3, bloodshot.Transform3D.at(at)) }
+/// A piston: thick sleeve, bright rod.
+fn piston(mut dark: bloodshot.Mesh3D, mut bright: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, r: f32) {
+    let m = mix3(a, b, 0.55)
+    tube(mut dark, a, m, r); tube(mut bright, m, b, r*0.55)
+}
+
+/// Armour, structure, bright steel and lights of one part.
+struct Part { shell: bloodshot.Mesh3D, frame: bloodshot.Mesh3D, steel: bloodshot.Mesh3D, lamp: bloodshot.Mesh3D }
+fn part() -> Part { Part { shell: bloodshot.Mesh3D {}, frame: bloodshot.Mesh3D {}, steel: bloodshot.Mesh3D {}, lamp: bloodshot.Mesh3D {} } }
+
+@derive(Copy)
+struct PartId { shell: bloodshot.MeshId, frame: bloodshot.MeshId, steel: bloodshot.MeshId, lamp: bloodshot.MeshId }
+fn load(mut g: bloodshot.Geometry3D, move name: str, move p: Part) -> PartId {
+    if p.lamp.positions.is_empty() { p.lamp.push_mesh(bloodshot.Mesh3D.icosphere(0.0005, 0u32), bloodshot.Transform3D {}) }
+    if p.steel.positions.is_empty() { p.steel.push_mesh(bloodshot.Mesh3D.icosphere(0.0005, 0u32), bloodshot.Transform3D {}) }
+    PartId { shell: g.add_named("$name plates", p.shell), frame: g.add_named("$name frame", p.frame), steel: g.add_named("$name steel", p.steel), lamp: g.add_named("$name lamp", p.lamp) }
+}
+/// Rotation of a frame: yaw about up, then pitch forward, then roll to the side.
+fn turn(at: bloodshot.V3, yaw: f32, pitch: f32, roll: f32) -> bloodshot.Transform3D {
+    let up = v(0.0, 1.0, 0.0)
+    let m = bloodshot.Transform3D.at(at).rotated_about(up, yaw)
+    let m2 = m.rotated_about(m.z, -pitch)
+    m2.rotated_about(m2.x, roll)
+}
+/// Bend one limb so that it ends on `goal`: returns the frames of both bones. Local -Y runs along the bone, +X is its front.
+fn limb(root: bloodshot.V3, goal: bloodshot.V3, l1: f32, l2: f32, pole: bloodshot.V3, front: f32) -> [bloodshot.Transform3D; 2] {
+    let d = goal.sub(root)
+    let len = clamp(d.length(), 0.06, (l1 + l2)*0.9985)
+    let dir = d.unit()
+    let side = pole.sub(dir.mul(pole.dot(dir))).unit()
+    let c = clamp((l1*l1 + len*len - l2*l2)/(2.0*l1*len), -1.0, 1.0)
+    let s = std.f32.sqrt(1.0 - c*c)
+    let mid = root.add(dir.mul(l1*c)).add(side.mul(l1*s))
+    let end = root.add(dir.mul(len))
+    let out = [bloodshot.Transform3D {}, bloodshot.Transform3D {}]
+    let a = [root, mid]; let b = [mid, end]
+    for i in 0..2u64 {
+        let y = a[i].sub(b[i]).unit()
+        let x = side.mul(front).sub(y.mul(side.mul(front).dot(y))).unit()
+        out[i] = bloodshot.Transform3D { x, y, z: x.cross(y), origin: a[i] }
+    }
+    out
+}
+
+fn root_local(m: bloodshot.Transform3D, p: bloodshot.V3) -> bloodshot.V3 { let d = p.sub(m.origin); v(d.dot(m.x), d.dot(m.y), d.dot(m.z)) }
+@derive(Copy)
+struct Skin { tint: bloodshot.Map3D, wear: bloodshot.Map3D, wet: bloodshot.Map3D, black: bloodshot.Map3D }
+fn skin(mut g: bloodshot.Geometry3D) -> Skin fails { bloodshot.Error } {
+    let n = 1024u32; let grime = bloodshot.fbm_tile(n, n, 26u32, 6u32, 21u32).smoothstep(0.52, 0.78); let fine = bloodshot.fbm_tile(n, n, 170u32, 3u32, 8u32).smoothstep(0.40, 0.75); let run = bloodshot.fbm_tile(n, n, 24u32, 5u32, 91u32).smoothstep(0.38, 0.62)
+    let rough = bloodshot.Field2D.fill(n, n, 0.24).lerp_field(bloodshot.Field2D.fill(n, n, 0.58), grime).lerp_field(bloodshot.Field2D.fill(n, n, 0.40), fine); let tint = bloodshot.Field2D.fill(n, n, 1.0).lerp_field(bloodshot.Field2D.fill(n, n, 0.62), grime)
+    let wet = bloodshot.Field2D.fill(n, n, 0.52).lerp_field(bloodshot.Field2D.fill(n, n, 0.16), run); let black = bloodshot.Field2D.fill(n, n, 1.0).lerp_field(bloodshot.Field2D.fill(n, n, 0.35), run)
+    Skin { tint: tint.upload_linear(mut g)?, wear: rough.upload_linear(mut g)?, wet: wet.upload_linear(mut g)?, black: black.upload_linear(mut g)? }
+}

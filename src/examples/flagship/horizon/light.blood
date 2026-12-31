@@ -1,0 +1,168 @@
+/// The light around the hole: one bent ray per pixel and exposure. Lengths are in horizon radii.
+/// Rays follow r'' = -1.5 h^2 r / |r|^5, the path of light round a mass that does not spin.
+namespace bloodshot.horizon
+
+const KERNEL: str = "
+inline float h1(float n) { return fract(sin(n)*43758.5453f); }
+inline float h3(float3 p) { p=fract(p*0.3183099f+float3(0.71f,0.113f,0.419f)); p*=17.0f; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+inline float vn(float3 x) {
+    float3 i=floor(x); float3 f=x-i; f=f*f*(3.0f-2.0f*f);
+    float a=mix(mix(h3(i),h3(i+float3(1,0,0)),f.x),mix(h3(i+float3(0,1,0)),h3(i+float3(1,1,0)),f.x),f.y);
+    float b=mix(mix(h3(i+float3(0,0,1)),h3(i+float3(1,0,1)),f.x),mix(h3(i+float3(0,1,1)),h3(i+float3(1,1,1)),f.x),f.y);
+    return mix(a,b,f.z);
+}
+inline float fb(float3 p,int n) { float s=0.0f; float a=0.5f; for(int i=0;i<n;i++) { s+=a*vn(p); p=p*2.03f+float3(3.1f,1.7f,5.3f); a*=0.5f; } return s; }
+inline float3 heat(float t) {
+    float3 c=mix(float3(0.62f,0.060f,0.006f),float3(1.0f,0.36f,0.085f),clamp(t*2.0f,0.0f,1.0f));
+    c=mix(c,float3(1.0f,0.78f,0.52f),clamp(t*2.0f-1.0f,0.0f,1.0f));
+    return mix(c,float3(0.80f,0.90f,1.12f),clamp(t-1.05f,0.0f,1.0f));
+}
+inline float3 sky(float3 d) {
+    float3 c=float3(0.0f);
+    for(int k=0;k<3;k++) {
+        float s=60.0f+float(k)*62.0f; float3 q=d*s; float3 i=floor(q); float g=h3(i+float3(float(k)*7.0f+2.0f));
+        if(g>0.86f) {
+            float3 o=float3(h3(i+3.3f),h3(i+7.7f),h3(i+1.9f))*0.7f+0.15f; float3 e=(q-i-o)/s; e-=d*dot(e,d);
+            float gg=(g-0.86f)*7.142f; float m=pow(gg,11.0f)*34.0f+0.05f+0.55f*gg*gg*gg*gg; float w=0.00050f+0.00042f*pow(gg,6.0f);
+            c+=mix(float3(1.0f,0.66f,0.42f),float3(0.62f,0.78f,1.0f),h3(i+5.5f))*m*exp(-dot(e,e)/(w*w));
+        }
+    }
+    float band=exp(-pow(dot(d,float3(0.36f,0.80f,-0.48f))*3.1f,2.0f)); float n=fb(d*3.4f+float3(4.0f),5); float dust=smoothstep(0.42f,0.66f,fb(d*6.5f+float3(9.0f),5));
+    c+=(float3(0.060f,0.052f,0.070f)*n*n*3.4f*(1.0f-0.90f*dust))*band+float3(0.0045f,0.0060f,0.0110f)*(0.4f+n);
+    return c;
+}
+// The hot disc: gas in rings, sheared by its own speed. rgb light, a cover.
+inline float4 disc(float3 p,float3 d,float t,float lay) {
+    float r=length(p.xz); if(r<2.55f || r>13.5f) { return float4(0.0f); }
+    float a=atan2(p.z,p.x); float w=3.3f*pow(r,-1.5f); float den=0.0f;
+    for(int k=0;k<2;k++) {
+        float ph=fract(t/9.0f+0.5f*float(k)); float turn=a-w*(ph-0.5f)*9.0f-0.30f*w*t; float wt=1.0f-abs(2.0f*ph-1.0f);
+        float3 q=float3(cos(turn)*2.1f,sin(turn)*2.1f,0.0f); float rr=r*2.3f+float(k)*11.0f;
+        float big=fb(float3(q.x*1.2f,q.y*1.2f,rr*0.55f+lay*0.13f),4); float fine=fb(float3(q.x*3.4f,q.y*3.4f,rr*2.6f+lay*0.3f),4);
+        den+=wt*(smoothstep(0.30f,0.74f,big)*0.42f+1.55f*smoothstep(0.36f,0.74f,fine)*smoothstep(0.22f,0.66f,big));
+    }
+    float edge=smoothstep(2.55f,3.25f,r)*(1.0f-smoothstep(8.0f,13.5f,r)); den*=edge;
+    float3 along=normalize(float3(-p.z,0.0f,p.x)); float speed=sqrt(0.5f/max(r-1.0f,0.6f)); float g=sqrt(max(0.05f,1.0f-1.5f/r))/(1.0f+speed*dot(along,d));
+    float temp=1.22f*pow(3.0f/r,0.95f)*g; float power=pow(g,3.0f)*pow(3.0f/r,1.75f);
+    return float4(heat(temp)*den*power*4.2f,clamp(den*0.55f,0.0f,0.85f));
+}
+// The galaxy outside it: two arms of stars, dust lanes, pink birth clouds, all drifting inwards.
+inline float4 arms(float3 p,float t,float lay) {
+    float r=length(p.xz); if(r<9.0f || r>74.0f) { return float4(0.0f); }
+    float lr=log(r); float a=atan2(p.z,p.x); float spin=t*1.15f*pow(r,-0.85f); float b=a-spin; float th=b-2.65f*lr-0.05f*t;
+    float n=fb(float3(p.x*0.10f+lay*0.2f,lr*4.0f+0.06f*t,p.z*0.10f),5);
+    float arm=pow(0.5f+0.5f*cos(2.0f*th+1.7f*(n-0.5f)),2.2f); float lane=pow(0.5f+0.5f*cos(2.0f*th+0.95f+2.2f*(n-0.5f)),7.0f);
+    float fall=exp(-(r-9.0f)/19.0f)*smoothstep(9.0f,14.0f,r)*(1.0f-smoothstep(56.0f,74.0f,r));
+    float3 q=float3(cos(b)*r*0.42f,sin(b)*r*0.42f,lay); float cl=fb(q+float3(20.0f,7.0f,0.0f),5); float body=(0.045f+arm)*(0.10f+3.0f*cl*cl*cl);
+    float3 c=mix(float3(1.0f,0.66f,0.40f),float3(0.46f,0.64f,1.0f),clamp((r-10.0f)/34.0f,0.0f,1.0f))*body*1.05f;
+    c+=float3(1.0f,0.20f,0.34f)*pow(max(0.0f,cl-0.48f),2.0f)*13.0f*arm;
+    float2 sq=float2((lr+0.012f*t)*30.0f,b*30.0f); float2 si=floor(sq); float g=h1(si.x*37.1f+si.y*17.7f+lay*5.1f);
+    if(g>0.70f) { float2 o=float2(h1(si.x*11.3f+si.y*3.1f+1.0f),h1(si.x*7.9f+si.y*23.3f+2.0f))*0.8f+0.1f; float2 e=(sq-si-o)*r/30.0f; float z=0.022f+0.0009f*r; c+=mix(float3(1.0f,0.75f,0.5f),float3(0.6f,0.8f,1.0f),h1(g*91.0f))*exp(-dot(e,e)/(z*z))*(0.22f+12.0f*pow((g-0.70f)*3.33f,7.0f))*(0.10f+arm); }
+    float dark=clamp(lane*(0.35f+1.3f*cl),0.0f,0.93f);
+    return float4(c*fall*(1.0f-dark),fall*clamp(0.10f*body+0.62f*dark,0.0f,0.8f));
+}
+// What the moon loses: rock and glowing gas along the path in, and a tail behind.
+inline float4 stream(float3 p,float3 m,float t,float k,float lay) {
+    float r=length(p.xz); float rm=length(m); float da=atan2(p.z,p.x)-atan2(m.z,m.x); da-=6.2831853f*floor(da/6.2831853f); float s=0.0f; float hot=0.0f;
+    for(int j=0;j<2;j++) {
+        float f=da+6.2831853f*float(j); float rs=rm*exp(-0.155f*f)-0.75f*smoothstep(0.0f,0.7f,f); float w=(0.10f+0.085f*f)*(0.5f+0.5f*k); float len=9.0f*k; if(f>len) { continue; }
+        float x=(r-rs)/w; float lump=fb(float3(f*5.5f-t*2.6f,x*1.1f+3.0f,lay*0.5f+f*0.7f),5); float q=exp(-x*x)*smoothstep(0.32f,0.70f,lump)*(1.0f-smoothstep(0.6f*len,len,f)); s+=q; hot+=q*(0.25f+0.30f*f);
+    }
+    float back=6.2831853f-da; if(back<1.9f*k) { float rs=rm*exp(0.16f*back)+0.7f*smoothstep(0.0f,0.5f,back); float w=0.12f+0.22f*back; float x=(r-rs)/w; float lump=fb(float3(back*6.0f+t*1.4f,x*1.4f,lay+8.0f),5); float q=exp(-x*x)*smoothstep(0.40f,0.72f,lump)*(1.0f-back/(1.9f*k)); s+=0.7f*q; hot+=0.10f*q; }
+    return float4(heat(0.25f+0.22f*hot+2.0f/r)*hot*5.0f/(0.6f+0.16f*r),clamp(s*0.85f,0.0f,0.92f));
+}
+// Electric arcs: each lives in a flat sheet facing the hole, so a ray meets it at one exact point.
+inline float jag(float x,float n) { return (vn(float3(x*7.0f,n,1.5f))-0.5f)*0.62f+(vn(float3(x*19.0f,n,4.5f))-0.5f)*0.30f+(vn(float3(x*53.0f,n,8.5f))-0.5f)*0.12f; }
+inline float4 bolt(int j,float t) { // sheet distance, start, length, strength
+    float per=0.62f+0.17f*float(j%3); float c=t/per+float(j)*0.37f; float n=floor(c); float x=fract(c); float sd=n*13.7f+float(j)*5.1f; float live=x<0.30f ? (1.0f-x/0.30f)*(0.55f+0.45f*h1(floor(t*24.0f)+sd)) : 0.0f;
+    return float4(2.9f+4.6f*h1(sd+1.0f),(h1(sd+2.0f)-0.5f)*7.5f,(1.2f+2.6f*h1(sd+3.0f))*(h1(sd+4.0f)>0.5f ? 1.0f : -1.0f),live);
+}
+inline float3 arcs(float3 p,float3 g,float3 e0,float3 sd,float t) {
+    float3 c=float3(0.0f); float a0=dot(p,e0); float da=dot(g,e0);
+    for(int j=0;j<6;j++) {
+        float4 b=bolt(j,t); if(b.w<=0.0f) { continue; } float x=(b.x-a0)/da; if(!(x>=0.0f && x<1.0f)) { continue; }
+        float3 q=p+g*x; float n=floor(t*12.0f)+float(j)*9.0f; float u=(dot(q,sd)-b.y)/b.z;
+        for(int w=0;w<3;w++) {
+            float v0=w==0 ? 0.0f : 0.22f*float(w); float v1=w==0 ? 1.0f : v0+0.34f; if(u<v0-0.05f || u>v1+0.05f) { continue; } float k=clamp((u-v0)/(v1-v0),0.0f,1.0f);
+            float top=(0.35f+0.30f*abs(b.z))*(1.0f-pow(abs(2.0f*u-1.0f),2.2f)); float y=top+jag(u*abs(b.z)*0.6f,n)*0.55f*(1.0f-pow(abs(2.0f*u-1.0f),6.0f)); if(w>0) { y+=k*(0.75f-0.3f*float(w))+jag(k*1.1f+3.0f*float(w),n+4.0f)*0.7f*k; }
+            float off=u<v0 ? v0-u : (u>v1 ? u-v1 : 0.0f); float e=length(float2((q.y-y)*0.62f,off*b.z)); float s=w==0 ? 1.0f : 0.45f*(1.0f-k); c+=b.w*s*(float3(0.80f,0.90f,1.25f)*34.0f*exp(-e*e/0.00016f)+float3(0.28f,0.42f,1.0f)*(0.020f/(e*e+0.010f))*exp(-e*1.6f));
+        }
+    }
+    return c;
+}
+inline float3 spark(float3 c,float3 e0,float3 sd,float t) { float3 s=float3(0.0f); for(int j=0;j<6;j++) { float4 b=bolt(j,t); if(b.w<=0.0f) { continue; } float2 e=float2(dot(c,e0)-b.x,dot(c,sd)-b.y-0.5f*b.z); s+=float3(0.30f,0.46f,1.0f)*b.w*exp(-dot(e,e)*0.45f); } return s; }
+// The two jets along the axis.
+inline float3 jet(float3 p,float t) {
+    float y=abs(p.y); float w=0.13f+0.085f*y; float x=length(p.xz)/w; if(x>2.6f || y<0.9f) { return float3(0.0f); }
+    float a=atan2(p.z,p.x); float n=fb(float3(cos(a+y*0.9f)*1.5f,sin(a+y*0.9f)*1.5f,y*1.1f-t*7.0f),4); float knot=0.5f+0.9f*pow(0.5f+0.5f*sin(y*1.9f-t*9.0f+3.0f*n),3.0f);
+    return (float3(0.34f,0.58f,1.25f)*exp(-x*x)*(0.25f+2.6f*n*n)*knot+float3(0.85f,0.92f,1.1f)*exp(-x*x*7.0f)*1.3f)*smoothstep(0.9f,1.5f,y)*exp(-y*0.075f)/(0.55f+0.22f*y);
+}
+// Pieces of the moon that travel with the camera. xyz place, w size.
+inline float4 rock(int j,float3 m,float t) {
+    float s=float(j)*7.31f; float w=0.030f+0.150f*pow(h1(s+1.0f),2.6f); float r=m.x-0.55f-4.6f*h1(s+2.0f)-1.1f*m.z*(0.4f+h1(s+3.0f)); float a=m.y+(h1(s+4.0f)-0.42f)*(0.95f+0.5f*h1(s+7.0f))+0.32f*m.z*(h1(s+5.0f)+0.25f);
+    return float4(r*cos(a),(h1(s+6.0f)-0.36f)*1.45f*(1.0f-0.35f*m.z)+0.05f*sin(t*1.3f+s),r*sin(a),r<1.6f ? 0.0f : w);
+}
+inline float shard(float3 q,float s) { // a broken rock: flat faces cut out of a ball, then worn
+    float d=length(q)-1.0f; for(int k=0;k<9;k++) { float f=float(k)*3.7f+s; float3 n=normalize(float3(h1(f+1.0f),h1(f+2.0f),h1(f+3.0f))-0.5f); d=max(d,dot(q,n)-0.42f-0.38f*h1(f+4.0f)); } return d+0.10f*(fb(q*3.1f+s,4)-0.5f);
+}
+inline float3 turn(float3 q,float a,float b) { float c=cos(a); float s=sin(a); q=float3(q.x*c-q.z*s,q.y,q.x*s+q.z*c); c=cos(b); s=sin(b); return float3(q.x,q.y*c-q.z*s,q.y*s+q.z*c); }
+kernel void horizon(device half4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]], uint2 gid [[thread_position_in_grid]]) {
+    float2 size=float2(float(u.w),float(u.h)); float2 px=float2(gid)+float2(float(u.x0),float(u.y0))+float2(0.5f)+float2(fract(u.params[13]*0.7548777f),fract(u.params[13]*0.5698403f))-0.5f;
+    float2 s=(px-0.5f*size)/size.y; float3 o=float3(u.params[0],u.params[1],u.params[2]); float3 f=normalize(float3(u.params[3],u.params[4],u.params[5]));
+    float roll=u.params[6]; float3 rt=normalize(cross(f,float3(0.0f,1.0f,0.0f))); float3 up=cross(rt,f); float3 rx=rt*cos(roll)+up*sin(roll); float3 ry=up*cos(roll)-rt*sin(roll);
+    float3 d=normalize(f*u.params[7]+rx*s.x-ry*s.y); float3 p=o; float t=u.params[8]; float3 m=float3(u.params[9],u.params[10],u.params[11]); float tide=u.params[12]; float galaxy=u.params[14]; int mode=galaxy>4.0f ? 2 : (galaxy>2.0f ? 1 : 0); galaxy-=2.0f*float(mode); float3 e0=float3(cos(m.y),0.0f,sin(m.y)); float3 sd0=float3(-e0.z,0.0f,e0.x);
+    if(mode==2) { float ro=length(o); float3 ur=o/ro; float fr=sqrt(max(1.0f-1.0f/ro,1.0e-7f)); d=normalize(d+ur*(dot(d,ur)*(fr-1.0f))); }
+    float3 hv=cross(p,d); float h2=dot(hv,hv); float3 col=float3(0.0f); float vis=1.0f; bool in_=false; float near_=1e9f;
+    float ign=fract(52.9829189f*fract(0.06711056f*px.x+0.00583715f*px.y)+u.params[13]*0.618034f);
+    float rm=length(m); float3 er=m/max(rm,0.001f); float moonR=0.92f; float stretch=1.0f+1.05f*tide*tide; float thin=1.0f/sqrt(stretch);
+    for(int i=0;i<340;i++) {
+        float r=length(p); if(r<1.0f) { in_=true; break; } if(r>95.0f && dot(p,d)>0.0f) { break; }
+        float dt=clamp(0.085f*(r-0.92f),0.012f,6.0f); if(r<16.0f) { dt=min(dt,0.05f+0.35f*abs(p.y)+0.045f*r); } if(i==0) { dt*=ign; }
+        if(tide>-0.5f) { dt=min(dt,max(0.05f,0.5f*(length(p-m)-moonR*stretch))); }
+        if(mode>0) { float ro=length(p.xz); if(abs(p.y)>0.7f && abs(p.y)<22.0f && ro<4.0f) { dt=min(dt,0.07f+0.45f*ro); } }
+        float3 a=p*(-1.5f*h2/(r*r*r*r*r)); float3 vm=d+a*(0.5f*dt); float3 pn=p+vm*dt; float rn=length(pn); float3 an=pn*(-1.5f*h2/(rn*rn*rn*rn*rn)); d=vm+an*(0.5f*dt); near_=min(near_,rn);
+        float3 seg=pn-p; float hit=2.0f;
+        if(tide>-0.5f) {
+            float3 q=p-m; float3 g=seg; float qa=dot(q,er); float ga=dot(g,er); q=(q-er*qa)/thin+er*qa/stretch; g=(g-er*ga)/thin+er*ga/stretch;
+            float A=dot(g,g); float B=dot(q,g); float C=dot(q,q)-moonR*moonR; float D=B*B-A*C;
+            if(D>0.0f && C>0.0f) { float x=(-B-sqrt(D))/A; if(x>=0.0f && x<=1.0f) { hit=x; } }
+        }
+        int who=-1; float4 rk=float4(0.0f);
+        if(mode==1 && r<16.0f && abs(p.y)<2.4f) { for(int j=0;j<22;j++) {
+            float4 z=rock(j,m,t); if(z.w<=0.0f) { continue; } float3 q=p-z.xyz; float A=dot(seg,seg); float B=dot(q,seg); float C=dot(q,q)-z.w*z.w*1.1f; float D=B*B-A*C; if(D<=0.0f || C<=0.0f) { continue; } float x=(-B-sqrt(D))/A; if(x<0.0f || x>1.0f || x>hit) { continue; }
+            float3 sg=normalize(seg); float3 at_=(q+seg*x)/z.w; float go=0.0f; float sj=float(j)*3.3f; bool ok_=false; for(int n=0;n<18;n++) { float e=shard(turn(at_+sg*go,t*(0.5f+h1(sj))*0.9f+sj,t*0.45f+sj),sj); if(e<0.012f) { ok_=true; break; } go+=e*0.75f; if(go>2.2f) { break; } }
+            if(ok_) { hit=x+go*z.w/length(seg); who=j; rk=z; }
+        } }
+        if(mode==1 && r<14.0f && abs(p.y)<2.6f) { col+=vis*arcs(p,seg*min(hit,1.0f),e0,sd0,t); }
+        if(mode>0) { col+=vis*jet(p+seg*0.5f,t)*length(seg)*0.85f; }
+        for(int k=0;k<9;k++) {
+            float lay=float(d.y<0.0f ? 4-k : k-4); float H; float y0; float y1; bool gx=k<5; 
+            if(gx) { lay=float(d.y<0.0f ? 2-k : k-2); y0=p.y-lay*0.020f*r; y1=pn.y-lay*0.020f*rn; } else { lay=float(d.y<0.0f ? 6-k : k-6)-0.5f; y0=p.y-lay*0.34f; y1=pn.y-lay*0.34f; }
+            if((y0<0.0f)==(y1<0.0f)) { continue; }
+            float x=y0/(y0-y1); if(x>hit) { continue; }
+            float3 c=p+seg*x; float4 e=float4(0.0f);
+            if(gx) { e=disc(c,normalize(seg),t,lay); if(mode==1) { e.xyz+=spark(c,e0,sd0,t)*(0.25f+2.4f*e.w)*(rn<13.0f ? 1.0f : 0.0f); } e.xyz*=0.42f; e.w*=0.42f; if(tide>0.01f) { float4 z=stream(c,m,t,tide,lay); z.xyz*=0.5f; z.w*=0.55f; col+=z.xyz*vis; vis*=1.0f-z.w; } }
+            else { e=arms(c,t,lay)*galaxy; }
+            col+=e.xyz*vis; vis*=1.0f-e.w;
+        }
+        if(who>=0) {
+            float3 c=p+seg*hit; float sj=float(who)*3.3f; float a1=t*(0.5f+h1(sj))*0.9f+sj; float a2=t*0.45f+sj; float3 q=(c-rk.xyz)/rk.w; float3 l=turn(q,a1,a2); float b0=shard(l,sj); float e=0.02f;
+            float3 n=normalize(float3(shard(turn(q+float3(e,0,0),a1,a2),sj),shard(turn(q+float3(0,e,0),a1,a2),sj),shard(turn(q+float3(0,0,e),a1,a2),sj))-b0); float g=fb(l*6.0f+sj,5); float3 to=-normalize(c); float hr=length(c);
+            float3 li=heat(0.85f)*pow(max(0.0f,dot(n,to)*0.75f+0.25f),2.0f)*(3.0f+46.0f/(1.0f+0.22f*hr*hr))+heat(0.45f)*clamp(0.35f-0.65f*n.y,0.0f,1.0f)*(1.6f+26.0f/(1.0f+0.16f*hr*hr))+spark(c,e0,sd0,t)*(1.2f+1.6f*max(0.0f,n.y))*4.0f; float rim=pow(1.0f-max(0.0f,dot(n,-normalize(seg))),3.0f);
+            col+=vis*(float3(0.070f,0.066f,0.070f)*(0.35f+1.5f*g*g)*li+heat(0.7f)*rim*0.30f/(1.0f+0.06f*hr*hr)); float crk=1.0f-abs(2.0f*fb(l*1.7f+float3(sj),4)-1.0f); col+=vis*heat(0.5f)*smoothstep(0.955f,1.0f,crk)*5.0f*smoothstep(9.0f,3.0f,hr); vis=0.0f; break;
+        }
+        if(hit<=1.0f) {
+            float3 c=p+seg*hit; float3 q=c-m; float qa=dot(q,er); float3 n=normalize((q-er*qa)/(thin*thin)+er*qa/(stretch*stretch)); float3 loc=(q-er*qa)/thin+er*qa/stretch;
+            float e=0.012f; float3 k=loc*4.2f; float b0=fb(k,6); float3 grad=float3(fb(k+float3(e*4.0f,0,0),6),fb(k+float3(0,e*4.0f,0),6),fb(k+float3(0,0,e*4.0f),6))-b0; n=normalize(n-grad*15.0f);
+            float pit=0.0f; for(int j=0;j<2;j++) { float z=2.6f+3.4f*float(j); float3 g=loc*z; float3 gi=floor(g); for(int w=0;w<8;w++) { float3 cc=gi+float3(float(w&1),float((w>>1)&1),float(w>>2)); float3 ce=cc+float3(h3(cc),h3(cc+2.2f),h3(cc+4.4f))*0.6f-0.3f; float rr=0.22f+0.26f*h3(cc+6.6f); float dd=length(g-ce)/rr; float sl=dd<1.0f ? 1.25f*dd*dd : -1.5f*exp(-(dd-1.0f)*6.0f); n-=normalize(g-ce)*sl*(j==0 ? 0.62f : 0.40f); pit+=smoothstep(1.0f,0.82f,dd)*-0.35f+exp(-pow((dd-1.0f)*7.0f,2.0f))*0.45f; } }
+            n=normalize(n); float under=clamp(0.42f-0.62f*n.y,0.0f,1.0f); float3 to=-normalize(c); float dl=max(0.0f,dot(n,to)); float wrap=max(0.0f,dot(n,to)*0.5f+0.5f); float3 alb=float3(0.030f,0.029f,0.032f)*(0.25f+1.5f*b0*b0)*max(0.15f,1.0f+1.6f*pit);
+            float3 li=heat(0.85f)*(dl*dl*24.0f+wrap*wrap*0.9f)/(1.0f+0.05f*rm*rm)+heat(0.42f)*under*under*(3.4f+22.0f/(1.0f+0.10f*rm*rm)); col+=vis*alb*li; float rim=pow(1.0f-max(0.0f,dot(n,-normalize(seg))),3.0f); col+=vis*float3(0.20f,0.32f,0.55f)*rim*0.055f;
+            float crack=1.0f-abs(2.0f*fb(loc*2.3f+float3(5.0f),5)-1.0f)*1.0f; float face=clamp(dot(normalize(loc),-er)*0.6f+0.45f,0.0f,1.0f); float open_=smoothstep(1.0f-0.13f*tide*face,1.0f,crack)*tide; col+=vis*heat(0.55f+0.6f*face)*open_*7.0f; vis=0.0f; break;
+        }
+        if(vis<0.012f) { break; }
+        p=pn;
+    }
+    if(!in_ && vis>0.012f) { col+=vis*sky(normalize(d)); }
+    col*=u.params[15]; img[gid.y*u.stride+gid.x]=half4(half3(col),1.0h);
+}
+"

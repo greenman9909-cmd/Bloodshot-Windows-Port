@@ -24,6 +24,23 @@ fn filterGlossyAlpha(prev:f32,lobeAlpha:f32,fg:f32)->f32 {
     return max(prev,clamp(lobeAlpha*k,0.,1.));
 }
 
+// Primary-ray holdout: only the supplied plate shows, less any print ink.
+// Shadows, reflections and bounces still meet the object as ordinary geometry.
+struct Backing { light:vec3f, plate:vec3f, }
+fn holdoutBacking(hit:Hit,r:Ray,l:Lens,p:vec2u,time:f32,width:f32)->Backing {
+    let m=objects[hit.id];
+    var plate=vec3f(0);
+    if(cam.backdrop!=none) {plate=aux[cam.backdrop+(p.y-cam.origin)*cam.size.x+p.x].xyz*(1.-m.lamp.x);}
+    var light=plate;
+    if(m.lamp.x>0.) {
+        var ink=m.cone.xyz;
+        if(m.maps.x>0. && hit.id<cam.draws) {
+            ink*=surface(hit,r,time,width,l.axes,true,false).base/max(m.base.xyz,vec3f(1.e-5));
+        }
+        light+=negative(ink)*(m.lamp.x/max(1.e-5,cam.quality.w));
+    }
+    return Backing(light,plate);
+}
 fn path(lens0:Lens,p:vec2u,n0:Net,time:f32,count:u32)->Sample {
     var n=n0;
     if(hasAlpha){coverageKey=hash32(n.seed+n.sample*0x85ebca6bu);}
@@ -101,7 +118,7 @@ fn path(lens0:Lens,p:vec2u,n0:Net,time:f32,count:u32)->Sample {
         }
         if(hasMedia && depth==0u && mask==1u) {sample.trans=weight;}
         if(hit.id==none) {
-            if(hasLocal && cam.fog0.x>0. && cam.fog3.x>0. && (depth==0u || (!terminal && fogPath && inside==none))) {
+            if(hasFogSky && hasLocal && cam.fog0.x>0. && cam.fog3.x>0. && (depth==0u || (!terminal && fogPath && inside==none))) {
                 let prior=select(fogDist,0.,depth==0u);
                 let fog=analyticFog(r.o,r.d,max(0.,cam.fog3.x-prior),prior,fogOp);
                 if(fog.w>0.) {
@@ -128,6 +145,13 @@ fn path(lens0:Lens,p:vec2u,n0:Net,time:f32,count:u32)->Sample {
             if(sample.id!=paneImage) {sample.id=hit.id;}
             sample.normalZ.w=hit.t*dot(r.d,lens0.axes[2]);
         } else if(branch==0u && depth==1u) {sample.second=hit.t;}
+        // Before the fog veil, as in integrate.c: the plate already holds its own air.
+        if(hasHoldout && depth==0u && mask==1u && isHoldout(objects[hit.id])) {
+            let add=holdoutBacking(hit,r,lens0,p,time,width+spread*hit.t);
+            sample.light+=weight*add.light;
+            if(hasMedia) {sample.sky=weight*add.plate;}
+            break;
+        }
         if(hasLocal && cam.fog0.x>0. && (depth==0u || (!terminal && fogPath && inside==none))) {
             let fog=analyticFog(r.o,r.d,hit.t,fogDist,fogOp);
             if(fog.w>0.) {
@@ -246,7 +270,7 @@ fn path(lens0:Lens,p:vec2u,n0:Net,time:f32,count:u32)->Sample {
         if(m.medium.w<=1. && !(hasFiber && s.strand.y!=0.)) {
             let vn=validReflection(s.geometric,-r.d,s.axes[2]);
             s.axes=tangent(vn,s.axes[0],s.axes[1]);
-            if(hasMaps && m.scatter.w>0.) {
+            if((hasMaps && m.scatter.w>0.) || (hasDetail && lacquered(m))) {
                 let cvn=validReflection(s.geometric,-r.d,s.coatAxes[2]);
                 s.coatAxes=tangent(cvn,s.coatAxes[0],s.coatAxes[1]);
             } else {s.coatAxes=s.axes;}
@@ -578,7 +602,7 @@ fn trace(@builtin(workgroup_id) block:vec3u,@builtin(local_invocation_index) lan
     let x=(lane&3u)|((lane>>1u)&4u);
     let y=((lane>>2u)&1u)|((lane>>3u)&6u);
     let id=block.xy*8u+vec2u(x,y);
-    if(id.x>=cam.size.x || id.y>=cam.rows) {return;}
+    if(id.x<cam.clip.x || id.x>=cam.clip.y || id.y>=cam.rows) {return;}
     let p=vec2u(id.x,id.y+cam.origin);
     let i=id.y*cam.size.x+id.x;
     let seed=hash32(p.y*cam.size.x+p.x+u32(cam.history.x)*0x9e3779b9u);
@@ -599,7 +623,7 @@ fn trace(@builtin(workgroup_id) block:vec3u,@builtin(local_invocation_index) lan
     let meter=hasStar && cam.stellar!=0u && cam.quality.z==0.;
     for(var j=cam.first;j<min(cam.end,pixel.samples);j++) {
         let n=Net(seed,j);
-        let t=draw(n,select(2u,4u,cam.sky.w>0. || cam.shutter.x>0.));
+        let t=slotTime(draw(n,select(2u,4u,cam.sky.w>0. || cam.shutter.x>0.)));
         let s=path(lens(t),p,n,t,pixel.samples);
         if(j==0u || pixel.id==paneImage) {
             pixel.normalZ=s.normalZ;
