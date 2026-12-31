@@ -1,0 +1,102 @@
+/// FIGURE. Any rigged model in a studio, posed by its own skeleton and drawn on the graphics card.
+/// FIGURE_GLB is the model, FIGURE_RIG the file rig2blood.py makes from it, FIGURE_SHOTS "move:seconds:from:to ..." (degrees round the figure).
+namespace bloodshot.figure
+
+fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+fn at(p: bloodshot.V3) -> bloodshot.Transform3D { bloodshot.Transform3D.at(p) }
+fn bad(why: str) -> bloodshot.Error { bloodshot.err(.Io, why) }
+
+/// One move: where its poses begin in the file, how many there are and how many a second.
+@derive(Copy)
+struct Move { start: u64, frames: u64, rate: u64 }
+/// One view: a move, how long, the camera's angle at both ends, its height, what it looks at, how far away and the lens.
+@derive(Copy)
+struct View { clip: u64, long: f32, from: f32, to: f32, high: f32, aim: f32, away: f32, lens: f32, pace: f32 }
+struct Rig {
+    data: Vec<u8>, verts: u64, points: u64, bones: u64, moves: Vec<Move>, views: Vec<View>
+    body: Vec<bloodshot.MeshId>, first: u64, paint: bloodshot.Material3D, card: bloodshot.MeshId, floor: bloodshot.MeshId, tall: f32
+}
+fn word(d: Vec<u8>, i: u64) -> u64 { std.bytes.load_u32_le(d.view_of(), i).to_u64() }
+fn real(d: Vec<u8>, i: u64) -> f32 { std.f32.from_bits(std.bytes.load_u32_le(d.view_of(), i)) }
+fn vec(d: Vec<u8>, i: u64) -> bloodshot.V3 { v(real(d, i), real(d, i + 4), real(d, i + 8)) }
+
+/// The skeleton at one instant: 12 numbers a bone, mixed between the two nearest poses of the move, which goes round and round.
+struct Pose { mats: Vec<f32> }
+fn pose(r: Rig, clip: u64, t: f32) -> Pose {
+    let m = r.moves[clip]; let x = std.f32.max(t, 0.0)*m.rate.to_f32(); let i = std.f32.floor(x).to_u64(); let k = x - i.to_f32()
+    let a = m.start + (i % m.frames)*r.bones*48; let b = m.start + ((i + 1) % m.frames)*r.bones*48
+    let out: Vec<f32> = []; out.reserve(r.bones*12)
+    for j in 0..(r.bones*12) { out.push(real(r.data, a + j*4)*(1.0 - k) + real(r.data, b + j*4)*k) }
+    Pose { mats: move out }
+}
+/// The whole body at one instant, worked out on the processor; the graphics card gets finished points.
+fn posed(r: Rig, clip: u64, t: f32, mut ps: Vec<bloodshot.V3>, mut ns: Vec<bloodshot.V3>) {
+    let m = pose(r, clip, t).mats; let d = r.data
+    for i in 0..r.points {
+        let o = r.verts + i*64; let p = vec(d, o); let n = vec(d, o + 12); let q = v(0.0, 0.0, 0.0); let u = q
+        for k in 0..4u64 {
+            let w = real(d, o + 48 + k*4); if w <= 0.0 { continue }
+            let b = real(d, o + 32 + k*4).to_u64()*12
+            q = q.add(v(m[b]*p.x + m[b + 3]*p.y + m[b + 6]*p.z + m[b + 9], m[b + 1]*p.x + m[b + 4]*p.y + m[b + 7]*p.z + m[b + 10], m[b + 2]*p.x + m[b + 5]*p.y + m[b + 8]*p.z + m[b + 11]).mul(w))
+            u = u.add(v(m[b]*n.x + m[b + 3]*n.y + m[b + 6]*n.z, m[b + 1]*n.x + m[b + 4]*n.y + m[b + 7]*n.z, m[b + 2]*n.x + m[b + 5]*n.y + m[b + 8]*n.z).mul(w))
+        }
+        ps.push(q); ns.push(u.unit())
+    }
+}
+
+fn number(s: str) -> f32 { try { std.num.parse_f64(s)?.to_f32() } catch { std.Malformed { .. } => 0.0f32 } }
+fn views(text: str) -> Vec<View> {
+    let out: Vec<View> = []
+    for one in text.split(" ") { let p = one.split(":"); if p.len() < 8 { continue }
+        out.push(View { clip: number(p[0]).to_u64(), long: number(p[1]), from: number(p[2]), to: number(p[3]), high: number(p[4]), aim: number(p[5]), away: number(p[6]), lens: number(p[7]), pace: if p.len() > 8 { number(p[8]) } else { 0.0 } }) }
+    out
+}
+fn load() -> bloodshot.Scene<Rig> needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    let glb = try { std.sys.Fs.read(std.sys.Env.var("FIGURE_GLB") ?? "figure.glb")? } catch { std.sys.IoError { .. } => fail bad("FIGURE_GLB: no such model") }
+    let d = try { std.sys.Fs.read(std.sys.Env.var("FIGURE_RIG") ?? "figure.rig")? } catch { std.sys.IoError { .. } => fail bad("FIGURE_RIG: run rig2blood.py first") }
+    let points = word(d, 4); let corners = word(d, 8); let bones = word(d, 12); let clips = word(d, 16); let parts = word(d, 20)
+    let verts = 24 + parts*12 + clips*8; let faces = verts + points*64
+    let g = bloodshot.Geometry3D {}; let made = g.glb(glb.view_of())?
+    let rest = bloodshot.Mesh3D {}; let tall = 0.0f32
+    for i in 0..points { let o = verts + i*64; let p = vec(d, o); tall = std.f32.max(tall, p.y); rest.positions.push(p); rest.normals.push(vec(d, o + 12).unit()); rest.uvs.push(bloodshot.UV3D { u: real(d, o + 24), v: 1.0 - real(d, o + 28) }) }
+    for i in 0..corners { rest.indices.push(word(d, faces + i*4).to_u32()) }
+    let moves: Vec<Move> = []; let here = faces + corners*4
+    for i in 0..clips { let o = 24 + parts*12 + i*8; let f = word(d, o); moves.push(Move { start: here, frames: f, rate: word(d, o + 4) }); here += f*bones*48 }
+    let list = views(std.sys.Env.var("FIGURE_SHOTS") ?? "0:4:20:380:1.2:1.0:4.6:0.05"); let length = 0.0f32; let cuts: Vec<u64> = []
+    for i in 0..list.len() { if i > 0 { cuts.push((length*1000000.0 + 0.5).to_u64()*1000) }; if list[i].clip >= clips { fail bad("FIGURE_SHOTS: no such move") }; length += list[i].long }
+    let base = g.add_named("figure", rest.clone()); let ground = bloodshot.Mesh3D {}
+    for i in 0..24u64 { for j in 0..24u64 { ground.push_beveled_box(v(1.194, 0.10, 1.194), 0.004, 2, at(v(-13.8 + 1.2*i.to_f32(), -0.05, -13.8 + 1.2*j.to_f32()))) } }
+    let end = (length*1000000.0 + 0.5).to_u64()*1000; let seq = bloodshot.Seq.new(); seq.seek(end)
+    let rig = Rig { data: move d, verts, points, bones, moves: move moves, views: move list, body: [], first: 0, paint: made[0].material.clone(), card: g.add(bloodshot.Mesh3D.panel()), floor: g.add(move ground), tall }
+    // Every picture gets its own body with two poses, the shutter open and closed. FIGURE_FRAMES "from:to" bakes only those.
+    let span = (std.sys.Env.var("FIGURE_FRAMES") ?? "0:100000").split(":"); let total = (length*24.0 + 0.5).to_u64(); rig.first = number(span[0]).to_u64(); let last = std.num.min(number(span[1]).to_u64() + 1, total)
+    for f in rig.first..last { let t = f.to_f32()/24.0; let at0 = place(rig.views, t); let u = t - at0.start; let clip = rig.views[at0.view].clip
+        let m = rest.clone(); let p0: Vec<bloodshot.V3> = []; let n0: Vec<bloodshot.V3> = []; let p1: Vec<bloodshot.V3> = []; let n1: Vec<bloodshot.V3> = []
+        posed(rig, clip, u, mut p0, mut n0); posed(rig, clip, u + 1.0/48.0, mut p1, mut n1); m.positions = move p0; m.normals = move n0
+        rig.body.push(g.shutter_mesh_shared_topology(move m, p1, n1, base)?) }
+    bloodshot.Scene<Rig> { title: "Figure", duration_ns: end, rig, geometry: move g, spec: bloodshot.CanvasSpec { fps: bloodshot.Fps(24u32), ..bloodshot.CanvasSpec.hd1080p60() }, tl: seq.compile_timeline()?, audio: [], cuts: move cuts }
+}
+@derive(Copy)
+struct Place { view: u64, start: f32 }
+fn place(w: Vec<View>, t: f32) -> Place { let i = 0u64; let t0 = 0.0f32; while i + 1 < w.len() && t >= t0 + w[i].long - 0.0005 { t0 += w[i].long; i += 1 }; Place { view: i, start: t0 } }
+fn camera(w: View, k: f32) -> bloodshot.Camera3D { let a = (w.from + (w.to - w.from)*k)*0.01745329; let aim = v(0.0, w.aim, 0.0); let eye = v(w.away*std.f32.sin(a), w.high, w.away*std.f32.cos(a)); bloodshot.Camera3D.photograph(eye, aim, eye.distance(aim), 0.024, w.lens, 5.6) }
+fn silk(mut s: bloodshot.Scene3D, card: bloodshot.MeshId, p: bloodshot.V3, a: bloodshot.V3, w: f32, h: f32, f: bloodshot.V3) { s.aimed_silk(card, bloodshot.AimedSilk { position: p, target: a, width: w, height: h, flux: f }) }
+impl bloodshot.Painter for Rig {
+    fn draw(r: Rig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v0: ui.View<bloodshot.PreviewMsg>) {
+        v0.stack("figure", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v =>
+            let t = bloodshot.secs(sample.t_ns); let here = place(r.views, t); let w = r.views[here.view]; let te = t + stage.shutter_s; let k = (t - here.start)/w.long; let k2 = (te - here.start)/w.long
+            let c0 = camera(w, k); let c1 = camera(w, k2); let mid = v(0.0, r.tall*0.55, 0.0)
+            stage.scene3d.begin_shutter(c0, c1, bloodshot.Trace3D { spp: 48u32, bounces: 5u32, sample_key: .Some((t*24.0 + 0.5).to_u64()), denoise_passes: 3u32, coverage_filter: 0.5, environment: v(0.020, 0.023, 0.030), zenith: v(0.010, 0.012, 0.017), exposure: 1.6, firefly_limit: 5.0, filter_glossy: 0.5 })
+            let gone = w.pace*(t - here.start); let gone2 = w.pace*(te - here.start); stage.scene3d.moving_instance_trs(r.floor, at(v(0.0, 0.0, -gone)), at(v(0.0, 0.0, -gone2)), bloodshot.Material3D { albedo: v(0.050, 0.053, 0.060), metallic: 0.0, roughness: 0.34, clearcoat: 0.3, coat_roughness: 0.14 })
+            let f = (t*24.0 + 0.01).to_u64(); if f >= r.first && f - r.first < r.body.len() { let o = at(v(0.0, 0.0, 0.0)); stage.scene3d.moving_instance_trs(r.body[f - r.first], o, o, r.paint.clone()) }
+            silk(mut stage.scene3d, r.card, v(2.2, 4.2, 3.4), mid, 2.4, 1.6, v(1.0, 0.92, 0.82).mul(170.0))
+            silk(mut stage.scene3d, r.card, v(-3.6, 2.4, 2.0), mid, 0.7, 3.0, v(0.60, 0.76, 1.0).mul(95.0))
+            silk(mut stage.scene3d, r.card, v(-2.8, 2.8, -3.6), mid, 0.8, 3.0, v(0.50, 0.70, 1.0).mul(210.0))
+            silk(mut stage.scene3d, r.card, v(3.8, 2.0, -3.0), mid, 0.8, 2.6, v(1.0, 0.62, 0.34).mul(150.0))
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { log_contrast: 1.08, bloom_threshold: 1.4, bloom_intensity: 0.05, bloom_radius_px: 24.0, vignette: 0.18 })
+        }
+    }
+}
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } { try { bloodshot.run_cli(load()?) } catch { e => { std.sys.Stdio.eprintln("Figure: ${e.detail}"); 1u8 } } }
+}

@@ -117,6 +117,12 @@ The [Windows guide](docs/windows.md) explains every step. The [fast path guide](
 
 The sources are in [src/examples/flagship](src/examples/flagship/). Read them, change them, use parts of them. The sounds and songs from our finished videos are not included.
 
+### New: a walking character from one picture
+
+![Metal robot: walking, face, feet and hand](docs/images/film-figure.jpg)
+
+[BloodLathe](https://github.com/Sstobo/bloodlathe) makes a rigged model from drawings. Our [guide and tools](skills/bloodshot-short-films/references/characters-from-a-picture.md) run it natively on Windows, turn flat drawn grey into metal, and draw it on the ray cores with the film `figure`. On our laptop: 1 min 36 s for a quick model, 6 min 23 s for the finer one in the picture. The drawings need an image maker. Tested on one robot so far.
+
 ## What is in the film skill
 
 - **[Modelling](skills/bloodshot-short-films/references/modelling.md)**: cars from section curves, bodies built from the skeleton out, armour, creatures, and why things look like toys.
@@ -140,7 +146,7 @@ The sources are in [src/examples/flagship](src/examples/flagship/). Read them, c
 
 | Folder | Contents |
 |---|---|
-| `src/` | changed engine files, tests and the five films |
+| `src/` | changed engine files, tests and the example films |
 | `overlay/` | changed scripts and setup files, and the ray library patch |
 | `upstream/` | Anomaly's original source, pinned, unchanged |
 | `skills/` | the original engine manual and the film skill |

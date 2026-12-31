@@ -2,7 +2,7 @@
   "upstream": "https://github.com/anomalyco/bloodshot.git",
   "base": "dec5773b290b42b55f097c703e7cc4fdd0b55b7e",
   "base_tree": "8c2b683ccf6542c60d99559f9a733c7864edc4a0",
-  "candidate_tree": "4f2ec69faa135f9bc88d973666eac9abd46fd6ad",
+  "candidate_tree": "1fe7c5eff2030dfcabf48d45f20a97fa9cdb0ebd",
   "files": {
     "docs/setup.md": "7d6b1c2c22091d945ab2b0d0a3d4c4c92e43b377a0729a339f8474aca3ddae1a",
     "scripts/bloodshot": "53e0e244fb2c5d956fe8407fd2055eb8bcd99b73a46f2abf7baea6d93cdaddf0",
@@ -33,6 +33,7 @@
     "src/examples/flagship/fever/power.blood": "c9929f0c2ce7533c54d6395881dedbb8640e9cb28b3202e0008605d960f3112b",
     "src/examples/flagship/fever/rig.blood": "343ae07ac8421d2e886f0a4054a0a990dddc710562d6cbb9331833808b982f6a",
     "src/examples/flagship/fever/wet.blood": "2281d8b9de28f532194762e4a0d3d471e2afd8c8fea16e2c49806b9827816bdb",
+    "src/examples/flagship/figure/main.blood": "65f4b834a86fe082dbb72d95901e53240dc9246ab488c8db4d40580b63f8838b",
     "src/examples/flagship/horizon/light.blood": "1210e0a455c4019277eb032630674b90ed13c5c1761d75a67fb8792110789a76",
     "src/examples/flagship/horizon/main.blood": "e889ffebc260dd2af920af25a9fccfcb8e1790ef8aa58e38ee13a8b0104af9d6",
     "src/examples/flagship/night/body.blood": "5763de19e526534b2a147209838bf75b863eb1cecf904cdbc72cc7de3d9e45b6",

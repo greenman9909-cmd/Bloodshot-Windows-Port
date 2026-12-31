@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-31: a walking character from one picture
+
+- New guide `skills/bloodshot-short-films/references/characters-from-a-picture.md`: run [BloodLathe](https://github.com/Sstobo/bloodlathe) natively on Windows and draw its characters on the ray cores.
+- New film `figure` and tools in `scripts/character/`: metal and grooves from a flat drawing, skeleton and moves, ground speed, stills and clips.
+
 ## 2026-12-31: film skill, improvement log and upright videos
 
 - `skills/bloodshot-short-films/LOG.md`: every fault from the first films with cause, fix and check, and an open list to work on next. The skill now reads it before a film and adds to it after.

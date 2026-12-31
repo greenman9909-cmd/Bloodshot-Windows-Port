@@ -11,3 +11,4 @@
 - **Film pictures:** `showcase.jpg`, `original-vs-this.jpg` and the `film-*.jpg` files under `docs/images` are renders of the five example films in `src/examples/flagship`, whose sources are original work in this repository. No downloaded model, photo or texture pack is used in them.
 - **Ray library:** `overlay/tools/wgpu-rays.patch` and `wgpu-rays.rs` are changes to [wgpu-native](https://github.com/gfx-rs/wgpu-native), which is offered under MIT or Apache-2.0. The library itself is built on your machine and is not included.
 - **Denoiser:** Intel Open Image Denoise (Apache-2.0) is loaded from your own download and is not included.
+- **BloodLathe:** `docs/images/film-figure.jpg` shows our own robot, built with [BloodLathe](https://github.com/Sstobo/bloodlathe) (MIT, © 2026 the Bloodlathe authors) from drawings made with an AI image service. BloodLathe is not included here. Its recorded moves and mannequin are by [Quaternius](https://quaternius.com) (CC0 1.0).

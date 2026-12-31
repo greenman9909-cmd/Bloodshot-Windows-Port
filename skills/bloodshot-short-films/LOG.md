@@ -19,6 +19,21 @@ An entry has five parts: fault, cause, fix, check, and what nobody has verified.
 | 6 | `vertical.py` finds only some cuts by itself in a fast edit (9 of 14 in our test) | 13 of 14 on the same clip, without inventing more than two |
 | 7 | All render times come from one laptop | The same five pictures measured on two other cards |
 | 8 | Finished pictures fill the disk: about 20 GB for five films | `queue.sh` reports the space it will need before it starts |
+| 9 | Characters from a picture: tested on one robot only, skin stretches a little in the computed walk | A person in cloth and a creature, walk and close-up, looked at by someone who did not build them |
+
+## 2026-12-31: a walking robot from one picture (BloodLathe)
+
+| Fault | Cause | Fix | Check now |
+|---|---|---|---|
+| Robot looked like white plastic | The model file says metal 0 everywhere | `steel.py` reads metal, paint and rubber from the drawing | Close-up next to the original drawing |
+| Plate lines looked printed on | They were only colour | `steel.py` cuts them into the surface as grooves | Same close-up, light from the side |
+| Arms stood far out in the walk | No hand sheet: wrist found halfway up the forearm | Finer build with hand and foot sheets | Read `joints.txt`: elbow in the middle, hand 11 % of the height |
+| Texture scrambled | Bloodshot counts the picture's height from the other end | `1 - v` in the film | First still |
+| Empty brown pictures | Lens given as 50 instead of 0.050 | Written into the guide | Look at the first still before a series |
+| "Scene3D table exceeds" | Four 4096 textures fill it | Metal and lamp maps at half size | First still of the big model |
+| Viewer found no model on Windows | Backslashes in paths | One line in `show.mjs`, in the guide | `show` opens the model |
+
+Not verified: people, cloth, animals, faces.
 
 ## 2026-12-31: two music edits, a tutorial, an upright cut
 

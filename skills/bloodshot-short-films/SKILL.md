@@ -46,6 +46,7 @@ If one shot changes, delete only its pictures and run the queue again. `scripts/
 | How do I ask for a film? | `references/prompt.md` |
 | How do I build cars, robots, armour, creatures, cloth, a street? | `references/modelling.md` |
 | Why does it look like plastic? Light and surfaces | `references/modelling.md`, second half |
+| How do I get a walking character from one picture? | `references/characters-from-a-picture.md` |
 | How do I make motion believable? | `references/motion.md` |
 | How do I render fast? | `references/fast-rendering.md` |
 | How do I cut and mix? | `references/edit-and-sound.md` |
@@ -63,6 +64,7 @@ If one shot changes, delete only its pictures and run the queue again. `scripts/
 | `scripts/mixlib.py` | places sounds and checks the sound rules |
 | `scripts/vertical.py` | upright version for phones that follows the action |
 | `scripts/fxlib.py`, `scripts/conform.py` | used by the scripts above: transitions and titles, song timing |
+| `scripts/character/` | brings a BloodLathe character into the film `figure`: metal, skeleton, ground speed, pictures, clip |
 | `scripts/stale.py` | which edit pictures use a changed range |
 | `scripts/cutcheck.py FILE` | freezes, black and sheets of the finished video, any size and rate |
 | `scripts/compare.py`, `scripts/loop.py` | score a render against a drawing; KEEP, REVERT, PASS or CHANGE METHOD |
@@ -71,7 +73,7 @@ The Python scripts need `numpy scipy opencv-python pillow soundfile` and FFmpeg 
 
 ## Worked examples in the engine
 
-Five whole films, sources only, in `src/examples/flagship/`:
+Five whole films and one character stage, sources only, in `src/examples/flagship/`:
 
 | Film | Look here for |
 |---|---|
@@ -80,5 +82,6 @@ Five whole films, sources only, in `src/examples/flagship/`:
 | `night` | machine bodies built like anatomy, cape in flight, harbour set, electric arcs |
 | `fever` | a rock giant and a dragon sculpted as solid fields, burning mane |
 | `horizon` | a black hole that bends light, written as one custom shader |
+| `figure` | any rigged glTF character on a lit floor, several moves and cameras from one line of text |
 
 Build one: `./scripts/bloodshot build race`, then `./target/race.exe --stills out --at f851 --size 960x540 --scale 1`.
