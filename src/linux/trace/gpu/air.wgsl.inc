@@ -311,7 +311,7 @@ fn analyticFog(origin:vec3f,dir:vec3f,tHit:f32,priorDist:f32,priorOp:f32)->vec4f
     let op=select(0.,max(0.,(totalOp-priorOp)/max(rem,1.e-6)),rem>1.e-6);
     if(op<=0.) {return vec4f(0);}
     var inscatter=cam.fog1.xyz;
-    if(cam.fog3.y>0.){inscatter=mix(inscatter,fogHorizonSky(dir),cam.fog3.y);}
+    if(hasFogSky && cam.fog3.y>0.){inscatter=mix(inscatter,fogHorizonSky(dir),cam.fog3.y);}
     inscatter*=meanShade;
     if(cam.fogSunInscatter>0.) {
         let g=cam.fogAnisotropy;let g2=g*g;

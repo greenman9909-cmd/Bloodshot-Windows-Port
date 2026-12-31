@@ -1,0 +1,45 @@
+/// Small helpers shared by every part of this film.
+namespace bloodshot.duel
+
+fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+fn clamp(x: f32, a: f32, b: f32) -> f32 { std.f32.max(a, std.f32.min(b, x)) }
+fn ramp(a: f32, b: f32, x: f32) -> f32 { let t = ui.clamp01((x - a) / (b - a)); t*t*t*(t*(t*6.0 - 15.0) + 10.0) }
+fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+fn rnd(i: u64, k: u64) -> f32 {
+    let x = std.f32.sin((i % 4096).to_f32() * 12.9898 + (k % 64).to_f32() * 78.233 + 1.3) * 4375.8545
+    x - std.f32.floor(x)
+}
+fn quad(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3, d: bloodshot.V3, uv: [bloodshot.UV3D; 4]) {
+    let n = b.sub(a).cross(d.sub(a)).unit()
+    let k = m.positions.len().to_u32()
+    let ps = [a, b, c, d]
+    for i in 0..4u64 { m.positions.push(ps[i]); m.normals.push(n); m.uvs.push(uv[i]) }
+    for i in 0..6u64 { m.indices.push(k + [0u32, 1u32, 2u32, 0u32, 2u32, 3u32][i]) }
+}
+fn uv(u: f32, w: f32) -> bloodshot.UV3D { bloodshot.UV3D { u, v: w } }
+fn mix3(a: bloodshot.V3, b: bloodshot.V3, t: f32) -> bloodshot.V3 { a.mul(1.0 - t).add(b.mul(t)) }
+fn at(p: bloodshot.V3) -> bloodshot.Transform3D { bloodshot.Transform3D.at(p) }
+fn rod(r: f32, n: u64) -> bloodshot.TubeOptions { bloodshot.TubeOptions { r0: r, r1: r, segments: n } }
+/// Turned round Y by `a`, standing at `p`.
+fn turned(p: bloodshot.V3, a: f32) -> bloodshot.Transform3D { let c = std.f32.cos(a); let s = std.f32.sin(a); bloodshot.Transform3D { x: v(c, 0.0, -s), y: v(0.0, 1.0, 0.0), z: v(s, 0.0, c), origin: p } }
+
+@derive(Copy)
+struct Dial { ex: f32, ey: f32, ez: f32, ax: f32, ay: f32, az: f32, focal: f32, free: f32, key: f32, exposure: f32, from: f32, to: f32 }
+fn num(mut p: bloodshot.FilmParams, move name: str, initial: f64, lo: f64, hi: f64) -> f32 fails { bloodshot.Error } {
+    p.float(bloodshot.FloatParam { name, domain: .Look, initial, min: lo, max: hi, help: "director control" })?.to_f32()
+}
+fn dials(mut p: bloodshot.FilmParams) -> Dial fails { bloodshot.Error } {
+    Dial { ex: num(mut p, "ex", 5.0, -2000.0, 2000.0)?, ey: num(mut p, "ey", 1.2, -50.0, 200.0)?, ez: num(mut p, "ez", 4.0, -2000.0, 2000.0)?, ax: num(mut p, "ax", 0.0, -2000.0, 2000.0)?, ay: num(mut p, "ay", 0.6, -50.0, 200.0)?, az: num(mut p, "az", 0.0, -2000.0, 2000.0)?
+        focal: num(mut p, "focal", 0.050, 0.01, 0.4)?, free: num(mut p, "free", 0.0, 0.0, 1.0)?, key: num(mut p, "key", 1.0, 0.0, 20.0)?, exposure: num(mut p, "exposure", 1.0, 0.05, 20.0)?, from: num(mut p, "from", 0.0, 0.0, 2000.0)?, to: num(mut p, "to", 2000.0, 0.0, 2000.0)? }
+}
+
+fn shot(eye: bloodshot.V3, aim: bloodshot.V3, focus: f32, focal: f32, stop: f32) -> bloodshot.Camera3D {
+    bloodshot.Camera3D.photograph(eye, aim, focus, 0.024, focal, stop)
+}
+fn free_camera(d: Dial) -> bloodshot.Camera3D { let a = v(d.ex, d.ey, d.ez); let b = v(d.ax, d.ay, d.az); shot(a, b, a.distance(b), d.focal, 8.0) }
+fn bind_dials(mut p: bloodshot.FilmParams) -> Result<Dial, bloodshot.Error> { try { .Ok(dials(mut p)?) } catch { e => .Err(e) } }
+fn retune(mut r: Rig, move s: Dial) { r.set = s }
+fn build_film(s: Dial) -> Result<bloodshot.Scene<Rig>, bloodshot.Error> { try { .Ok(film(s)?) } catch { e => .Err(e) } }
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } { bloodshot.run_tunable_cli(std.os.args(), bind_dials, build_film, retune) }
+}

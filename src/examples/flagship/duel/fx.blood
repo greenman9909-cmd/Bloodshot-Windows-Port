@@ -1,0 +1,29 @@
+/// Light, sparks, dust, water and torn metal.
+namespace bloodshot.duel
+
+@derive(Copy)
+struct FxRig { rod: bloodshot.MeshId, ball: bloodshot.MeshId, chip: bloodshot.MeshId }
+fn fx_rig(mut g: bloodshot.Geometry3D) -> FxRig { let r = bloodshot.Mesh3D {}; r.push_tube(v(0.0, 0.0, 0.0), v(0.0, 1.0, 0.0), rod(1.0, 10)); let c = bloodshot.Mesh3D {}; c.push_beveled_box(v(1.0, 0.35, 0.7), 0.06, 1, bloodshot.Transform3D {}); FxRig { rod: g.add_named("ray", r), ball: g.add_named("ball", bloodshot.Mesh3D.icosphere(1.0, 2u32)), chip: g.add_named("chip", c) } }
+/// A unit rod stretched from `a` to `b`.
+fn span(a: bloodshot.V3, b: bloodshot.V3, r: f32) -> bloodshot.Transform3D { let d = b.sub(a); let n = d.unit(); let x = n.cross(if std.f32.abs(n.y) > 0.9 { v(1.0, 0.0, 0.0) } else { v(0.0, 1.0, 0.0) }).unit(); bloodshot.Transform3D { x: x.mul(r), y: d, z: x.cross(n).mul(r), origin: a } }
+fn glow(e: bloodshot.V3) -> bloodshot.Material3D { bloodshot.Material3D { albedo: v(0.01, 0.01, 0.01), emission: e } }
+fn lamp(r: FxRig, mut s: bloodshot.Scene3D, p: bloodshot.V3, e: bloodshot.V3, soft: f32) { s.point_light(r.ball, bloodshot.PointLight3D { position: p, intensity: e, softening2: soft*soft }) }
+fn cone(i: u64, seed: u64, wide: f32) -> bloodshot.V3 { v(rnd(i + seed*131, 1) - 0.5, rnd(i + seed*131, 2) - 0.5, rnd(i + seed*131, 3) - 0.5).mul(2.0*wide) }
+/// Hot metal thrown out at `age` = 0.
+fn sparks(r: FxRig, mut s: bloodshot.Scene3D, p: bloodshot.V3, dir: bloodshot.V3, age: f32, n: u64, speed: f32, wide: f32, seed: u64, size: f32) {
+    if age < 0.0 || age > 1.3 { return }
+    for i in 0..n { let life = 0.25 + 0.95*rnd(i + seed*77, 5); if age > life { continue }; let vel = dir.unit().add(cone(i, seed, wide)).mul(speed*(0.35 + 0.85*rnd(i + seed*77, 6))); let slow = 1.6f32; let pos = [p, p]; for e in 0..2u64 { let t = std.f32.max(0.0, age - 0.016*e.to_f32()); let k = (1.0 - std.f32.exp(-slow*t))/slow; pos[e] = p.add(vel.mul(k)).add(v(0.0, -4.4*t*t, 0.0)) }
+        if pos[0].distance(pos[1]) < 0.004 { continue }; let heat = 1.0 - age/life; s.instance(r.rod, span(pos[1], pos[0], size*(0.6 + 0.8*rnd(i + seed*77, 7))), glow(v(60.0, 21.0*heat + 3.0, 5.0*heat*heat).mul(0.25 + heat))) }
+}
+/// Bits of plate and stone that tumble.
+fn debris(r: FxRig, mut s: bloodshot.Scene3D, p: bloodshot.V3, dir: bloodshot.V3, age: f32, n: u64, speed: f32, seed: u64, size: f32, m: bloodshot.Material3D, floor: f32) {
+    if age < 0.0 { return }
+    for i in 0..n { let vel = dir.unit().add(cone(i, seed, 0.8)).mul(speed*(0.3 + 0.9*rnd(i + seed*51, 6))); let q = p.add(vel.mul(age)).add(v(0.0, -4.9*age*age, 0.0)); let y = std.f32.max(q.y, floor + size*0.3); let spin = if q.y > floor { age } else { 0.6f32 }; let k = size*(0.35 + 0.9*rnd(i + seed*51, 8)); let b = bloodshot.Transform3D { x: v(k, 0.0, 0.0), y: v(0.0, k, 0.0), z: v(0.0, 0.0, k), origin: v(0.0, 0.0, 0.0) }.rotated_about(cone(i, seed + 3, 1.0).add(v(0.01, 0.0, 0.0)).unit(), 9.0*spin*(rnd(i, 4) + 0.3)); s.instance(r.chip, bloodshot.Transform3D { origin: v(q.x, y, q.z), ..b }, m.clone()) }
+}
+fn puff(r: FxRig, mut s: bloodshot.Scene3D, p: bloodshot.V3, size: bloodshot.V3, thick: f32, tone: bloodshot.V3, roll: f32, seed: u64) { if thick > 0.01 { s.mist(r.ball, bloodshot.Transform3D { x: v(size.x, 0.0, 0.0), y: v(0.0, size.y, 0.0), z: v(0.0, 0.0, size.z), origin: p }, bloodshot.Mist3D { extinction: v(1.0, 1.0, 1.0).mul(thick), source: tone, roll, folds: 0.9, seed }) } }
+/// Dust and spray rolling out from a blow against the ground.
+fn dust(r: FxRig, mut s: bloodshot.Scene3D, p: bloodshot.V3, age: f32, big: f32, seed: u64) { if age < 0.0 || age > 2.6 { return }; let k = 1.0 - std.f32.exp(-age*3.2); for i in 0..6u64 { let a = 1.047*i.to_f32() + rnd(i, seed); let q = p.add(v(std.f32.cos(a)*big*1.5*k, 0.3*big*k + 0.2*big*age, std.f32.sin(a)*big*1.5*k)); let z = big*(0.35 + 0.9*k); puff(r, mut s, q, v(z, z*0.7, z), 0.34/big*std.f32.exp(-age*2.2), v(0.050, 0.044, 0.036), 0.5*age + i.to_f32(), i + seed) } }
+/// A bent line of current that jumps to a new shape every other frame.
+fn arc(r: FxRig, mut s: bloodshot.Scene3D, a: bloodshot.V3, b: bloodshot.V3, t: f32, seed: u64, fat: f32) {
+    let beat = (t*12.0).to_u64()*13 + seed; let len = a.distance(b); let last = a; for i in 1..9u64 { let u = i.to_f32()/8.0; let w = len*0.10*std.f32.sin(u*3.1416); let p = mix3(a, b, u).add(cone(i + beat, seed + 1, 1.0).mul(w)); if last.distance(p) > 0.001 { s.instance(r.rod, span(last, p, fat*(1.2 - 0.6*u)), glow(v(16.0, 5.5, 26.0))) }; last = p }
+}

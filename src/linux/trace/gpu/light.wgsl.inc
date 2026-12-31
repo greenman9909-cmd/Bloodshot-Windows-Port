@@ -4,7 +4,7 @@ fn cell(i:u32)->vec4f {return bitcast<vec4f>(texelAt(cam.skyOffset+i));}
 // Exact CPU normalized longitude-repeat, latitude-clamp bilinear HDRI.
 // Importance sampling continues to use the original nearest texel CDF/PDF.
 fn domeRadiance(i:u32,dir:vec3f)->vec3f {
-    if(cam.env.x<=0. || cam.env.x==floor(cam.env.x)){return cell(i).xyz*cam.env.y;}
+    if(!hasSoftSky || cam.env.x<=0. || cam.env.x==floor(cam.env.x)){return cell(i).xyz*cam.env.y;}
     let u=fract(.5+(cam.env.z-atan2(dir.x,dir.z))/tau);
     let v=acos(clamp(dir.y,-1.,1.))/pi;
     let w=i32(cam.skySize.x);let h=i32(cam.skySize.y);

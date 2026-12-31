@@ -1,0 +1,55 @@
+/// EVENT HORIZON. A galaxy, the hole that is eating it, and a black moon going in.
+namespace bloodshot.horizon
+
+const SHOTS: u64 = 6
+const CUT: [u64; 7] = [0, 120, 216, 336, 456, 552, 672]
+@derive(Copy)
+struct Dial { exposure: f32, speed: f32 }
+struct Rig { set: Dial, light: bloodshot.gpu.ShaderId }
+@derive(Copy)
+struct Eye { p: bloodshot.V3, aim: bloodshot.V3, focal: f32, roll: f32, moon: bloodshot.V3, tide: f32, galaxy: f32, gain: f32 }
+fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+fn ramp(a: f32, b: f32, x: f32) -> f32 { let t = ui.clamp01((x - a)/(b - a)); t*t*t*(t*(t*6.0 - 15.0) + 10.0) }
+fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a)*t }
+fn mix3(a: bloodshot.V3, b: bloodshot.V3, t: f32) -> bloodshot.V3 { a.mul(1.0 - t).add(b.mul(t)) }
+fn polar(r: f32, a: f32, y: f32) -> bloodshot.V3 { v(r*std.f32.cos(a), y, r*std.f32.sin(a)) }
+fn num(mut p: bloodshot.FilmParams, move name: str, initial: f64, lo: f64, hi: f64) -> f32 fails { bloodshot.Error } {
+    p.float(bloodshot.FloatParam { name, domain: .Look, initial, min: lo, max: hi, help: "director control" })?.to_f32()
+}
+fn dials(mut p: bloodshot.FilmParams) -> Dial fails { bloodshot.Error } { Dial { exposure: num(mut p, "exposure", 1.0, 0.1, 8.0)?, speed: num(mut p, "speed", 1.0, 0.0, 4.0)? } }
+/// The moon's fall: faster and tighter as it goes.
+fn moon(t: f32) -> bloodshot.V3 { let k = t/18.0; polar(mix(12.5, 4.4, std.f32.pow(k, 1.5)), 0.4 + 1.1*k + 2.4*k*k*k, mix(1.12, 0.12, ramp(0.42, 0.78, k))) }
+fn eye(t: f32) -> Eye {
+    let i = 0u64; let f = (t*24.0 + 0.01).to_u64(); while i + 1 < SHOTS && CUT[i + 1] <= f { i += 1 }; let u = t - CUT[i].to_f32()/24.0; let k = u*24.0/(CUT[i + 1] - CUT[i]).to_f32(); let m = moon(t); let origin = v(0.0, 0.0, 0.0)
+    if i == 0 { let e = ramp(-0.35, 1.15, k); let r = mix(98.0, 27.0, e); let a = -0.9 + 0.75*e; let y = mix(58.0, 6.5, e); return Eye { p: polar(r, a, y), aim: mix3(v(4.0, -4.0, 0.0), v(0.0, 0.2, 0.0), e), focal: 1.15, roll: mix(-0.35, -0.10, e), moon: m, tide: -1.0, galaxy: 1.0, gain: 1.0 } }
+    if i == 1 { let r = m.unit(); let side = v(-r.z, 0.0, r.x); let p = m.add(r.mul(mix(1.75, 2.30, k))).add(side.mul(mix(-0.95, 0.55, k))).add(v(0.0, mix(0.20, 1.18, ramp(-0.15, 1.05, k)), 0.0)); return Eye { p, aim: mix3(m, origin, mix(0.55, 0.92, k)), focal: 0.92, roll: mix(0.20, -0.04, k), moon: m, tide: 0.04*k, galaxy: 0.55, gain: 1.0 } }
+    if i == 2 { let r = m.unit(); let side = v(-r.z, 0.0, r.x); let p = m.add(r.mul(mix(3.6, 4.4, k))).add(side.mul(mix(-3.1, -1.1, ramp(-0.1, 1.1, k)))).add(v(0.0, mix(0.75, 1.75, k), 0.0)); return Eye { p, aim: mix3(m, origin, mix(0.26, 0.40, k)), focal: 0.95, roll: mix(-0.10, 0.12, k), moon: m, tide: ramp(0.05, 1.0, k), galaxy: 0.55, gain: 1.0 } }
+    // In the last three shots the moon is gone: its three numbers carry the camera's place, and galaxy + 2 or + 4 asks for the storm or the last window.
+    let shake = v(std.f32.sin(t*31.0) + std.f32.sin(t*47.3), std.f32.sin(t*37.7) + std.f32.sin(t*53.1), std.f32.sin(t*41.9))
+    if i == 3 { let r = mix(11.2, 7.2, k); let a = 2.20 + 0.62*k; let p = polar(r, a, mix(0.62, 0.95, ramp(0.1, 1.0, k))).add(shake.mul(0.004 + 0.008*k)); return Eye { p, aim: polar(1.6, a + mix(1.9, 1.2, k), mix(1.10, 0.95, k)), focal: 0.92, roll: mix(0.16, -0.10, ramp(0.0, 1.0, k)), moon: v(r, a, k), tide: -1.0, galaxy: 2.55, gain: 1.0 } }
+    if i == 4 { let r = mix(7.6, 3.15, 1.0 - std.f32.pow(1.0 - k, 1.15)); let a = 4.9 + 1.10*k; let out = ramp(0.45, 1.0, k); let p = polar(r, a, mix(1.55, 0.30, ramp(0.0, 0.95, k))).add(shake.mul(0.006 + 0.010*k)); return Eye { p, aim: origin.add(polar(mix(0.5, -1.75, out), a + 1.57, mix(0.10, 0.55, out))), focal: mix(0.95, 0.72, ramp(0.0, 0.8, k)), roll: 0.12 + 0.55*k*k, moon: v(r, a, k), tide: -1.0, galaxy: 2.55, gain: 1.0 } }
+    // Looking back out, hanging just above the edge: the way out narrows to a point.
+    let near_ = std.f32.pow(10.0, mix(-0.35, -1.75, k) - 3.6*ramp(0.70, 1.0, k)); let r = 1.0 + near_; let a = 6.0 + 0.9*k; let up = 0.20 + 0.10*k; let p = polar(r*std.f32.cos(up), a, r*std.f32.sin(up)); let way = p.unit(); let side = v(-way.z, 0.0, way.x)
+    Eye { p, aim: p.add(way).add(side.mul(mix(0.38, 0.0, ramp(0.0, 0.7, k)))).add(v(0.0, mix(-0.16, 0.0, ramp(0.0, 0.7, k)), 0.0)), focal: mix(0.62, 0.95, k), roll: mix(-0.25, 0.75, k), moon: v(r, a, k), tide: -1.0, galaxy: 5.0, gain: mix(1.0, 2.2, k)*(1.0 - ramp(0.97, 1.0, k)) }
+}
+impl bloodshot.Painter for Rig {
+    fn draw(r: Rig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v0: ui.View<bloodshot.PreviewMsg>) {
+        v0.stack("horizon", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v =>
+            let t = bloodshot.secs(sample.t_ns); let e = eye(t); let f = e.aim.sub(e.p).unit(); let tap = (t*24.0*32.0 + 0.5).to_u64() % 997
+            let q = bloodshot.gpu.CustomParams { p: [e.p.x, e.p.y, e.p.z, f.x, f.y, f.z, e.roll, e.focal, t*r.set.speed + 20.0, e.moon.x, e.moon.y, e.moon.z, e.tide, tap.to_f32(), e.galaxy, e.gain*r.set.exposure] }
+            stage.full_frame(r.light.stamp(q), t)
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { log_contrast: 1.08, bloom_threshold: 1.1, bloom_intensity: 0.11, bloom_radius_px: 30.0, vignette: 0.18 })
+        }
+    }
+}
+fn film(set: Dial) -> bloodshot.Scene<Rig> fails { bloodshot.Error } {
+    let bank = bloodshot.gpu.ShaderTable {}; let light = bank.add(bloodshot.gpu.CustomShaderSpec { id: 0u32, name: "horizon", entry: "horizon", msl: KERNEL })?
+    let seq = bloodshot.Seq.new(); let end = CUT[SHOTS]*1_000_000_000/24; seq.seek(end); let cuts: Vec<u64> = []; for i in 1..SHOTS { cuts.push(CUT[i]*1_000_000_000/24) }
+    bloodshot.Scene<Rig> { title: "Event Horizon", duration_ns: end, rig: Rig { set, light }, shaders: move bank, spec: bloodshot.CanvasSpec { fps: bloodshot.Fps(24u32), deep: true, shutter_samples: bloodshot.SubSamples(8u8), ..bloodshot.CanvasSpec.hd1080p60() }, tl: seq.compile_timeline()?, audio: [], cuts: move cuts }
+}
+fn bind_dials(mut p: bloodshot.FilmParams) -> Result<Dial, bloodshot.Error> { try { .Ok(dials(mut p)?) } catch { e => .Err(e) } }
+fn retune(mut r: Rig, move s: Dial) { r.set = s }
+fn build_film(s: Dial) -> Result<bloodshot.Scene<Rig>, bloodshot.Error> { try { .Ok(film(s)?) } catch { e => .Err(e) } }
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } { bloodshot.run_tunable_cli(std.os.args(), bind_dials, build_film, retune) }
+}

@@ -1,0 +1,152 @@
+/// Who is where at every moment: cuts, poses, flight paths, cameras.
+namespace bloodshot.night
+
+const SHOTS: u64 = 28
+const CUT: [u64; 29] = [0, 110, 158, 206, 259, 365, 413, 466, 504, 542, 605, 672, 792, 864, 936, 1037, 1066, 1092, 1133, 1186, 1224, 1325, 1397, 1462, 1546, 1618, 1738, 1824, 1992]
+fn start(i: u64) -> f32 { CUT[i].to_f32()/24.0 }
+fn shot_of(t: f32) -> u64 { let n = (t*24.0 + 0.01).to_u64(); let k = 0u64; for i in 0..SHOTS { if n >= CUT[i] { k = i } }; k }
+fn has_opus(i: u64) -> bool { i >= 3 && i != 14 && i != 11 && i != 13 && i != 27 }
+fn has_small(i: u64) -> bool { i >= 14 && i <= 23 }
+fn has_crane(i: u64) -> bool { i <= 14 }
+/// A smooth road through timed points: [time, x, y, z].
+fn path(k: [[f32; 4]], t: f32) -> bloodshot.V3 {
+    let n = k.len(); let i = 0u64; for j in 0..(n - 1) { if t >= k[j][0] { i = j } }; let h = k[i + 1][0] - k[i][0]; let u = clamp((t - k[i][0])/h, 0.0, 1.0)
+    let a = v(k[i][1], k[i][2], k[i][3]); let b = v(k[i + 1][1], k[i + 1][2], k[i + 1][3]); let l = if i == 0 { 0 } else { i - 1 }; let r = std.num.min(i + 2, n - 1)
+    let ta = b.sub(v(k[l][1], k[l][2], k[l][3])).mul(h/(k[i + 1][0] - k[l][0])); let tb = v(k[r][1], k[r][2], k[r][3]).sub(a).mul(h/(k[r][0] - k[i][0])); let u2 = u*u; let u3 = u2*u
+    a.mul(2.0*u3 - 3.0*u2 + 1.0).add(ta.mul(u3 - 2.0*u2 + u)).add(b.mul(3.0*u2 - 2.0*u3)).add(tb.mul(u3 - u2))
+}
+/// A body in the air: hips at `h`, spine along `up`, chest towards `front`.
+fn aloft(h: bloodshot.V3, up: bloodshot.V3, front: bloodshot.V3) -> bloodshot.Transform3D { let y = up.unit(); let x = front.sub(y.mul(front.dot(y))).unit(); let z = x.cross(y); bloodshot.Transform3D { x, y, z, origin: h.sub(y.mul(1.075)) } }
+fn shake(t: f32, k: f32, a: f32) -> bloodshot.V3 { v(std.f32.sin(t*31.0*k) + 0.6*std.f32.sin(t*53.0*k + 1.0), std.f32.sin(t*37.0*k + 2.0) + 0.6*std.f32.sin(t*61.0*k), std.f32.sin(t*29.0*k + 4.0)).mul(a*0.6) }
+
+fn p_hover() -> BPose { BPose { lh: v(0.14, 1.12, -0.52), rh: v(0.14, 1.12, 0.52), lf: v(0.05, 0.10, -0.15), rf: v(-0.16, 0.26, 0.15), heel: v(-0.8, -1.0, 0.0), grip: [2u64, 2u64], ..b_stand() } }
+fn p_fly() -> BPose { BPose { rh: v(0.16, 2.24, 0.20), lh: v(-0.12, 1.02, -0.36), lf: v(-0.06, 0.02, -0.09), rf: v(-0.14, 0.12, 0.10), heel: v(-1.2, -1.2, 0.0), head: v(0.0, 1.05, 0.0), chest: v(0.12, 0.12, 0.0), grip: [2u64, 2u64], ..b_stand() } }
+fn p_guard() -> BPose { BPose { lh: v(0.40, 1.52, -0.18), rh: v(0.30, 1.42, 0.22), lf: v(0.22, 0.0, -0.20), rf: v(-0.26, 0.0, 0.22), hip: v(0.0, 1.00, 0.0), chest: v(-0.25, -0.12, 0.0), grip: [2u64, 2u64], ..b_stand() } }
+fn p_right() -> BPose { BPose { rh: v(0.72, 1.56, 0.02), lh: v(0.24, 1.46, -0.26), chest: v(0.55, -0.15, 0.0), hipr: v(0.25, 0.0, 0.0), lf: v(0.24, 0.04, -0.20), rf: v(-0.40, 0.10, 0.20), grip: [2u64, 2u64], ..p_guard() } }
+fn p_left() -> BPose { BPose { lh: v(0.72, 1.60, -0.02), rh: v(0.24, 1.44, 0.26), chest: v(-0.55, -0.12, 0.0), hipr: v(-0.25, 0.0, 0.0), rf: v(0.20, 0.06, 0.20), lf: v(-0.38, 0.12, -0.20), grip: [2u64, 2u64], ..p_guard() } }
+fn p_hurt() -> BPose { BPose { chest: v(0.30, 0.42, 0.10), head: v(0.45, 0.55, 0.1), lh: v(0.40, 1.20, -0.62), rh: v(0.34, 1.10, 0.60), lf: v(0.22, 0.16, -0.16), rf: v(0.05, 0.05, 0.18), heel: v(-0.6, -0.9, 0.0), grip: [1u64, 1u64], ..b_stand() } }
+fn p_magnet() -> BPose { BPose { rh: v(0.66, 1.56, 0.26), lh: v(-0.10, 1.10, -0.50), elbow: v(-0.6, -0.8, 0.5), chest: v(-0.25, 0.05, 0.0), wrist: v(0.0, 1.0, 0.0), roll: v(-1.25, -2.9, 0.0), lf: v(0.06, 0.12, -0.16), rf: v(-0.12, 0.24, 0.15), heel: v(-0.8, -1.0, 0.0), grip: [2u64, 0u64], ..b_stand() } }
+fn p_hold() -> BPose { BPose { lh: v(0.10, 2.13, -0.34), rh: v(0.10, 2.13, 0.34), elbow: v(0.7, -0.2, 0.9), wrist: v(1.3, 1.3, 0.0), chest: v(0.0, -0.10, 0.0), lf: v(0.08, 0.06, -0.20), rf: v(-0.20, 0.20, 0.20), heel: v(-0.6, -0.9, 0.0), grip: [0u64, 0u64], ..b_stand() } }
+fn p_dragged() -> BPose { BPose { lh: v(0.55, 1.42, -0.48), rh: v(0.60, 1.62, 0.42), lf: v(-0.30, 0.30, -0.20), rf: v(-0.46, 0.18, 0.18), chest: v(0.0, 0.15, 0.0), head: v(0.0, -0.1, 0.0), heel: v(-1.0, -1.1, 0.0), grip: [1u64, 1u64], ..b_stand() } }
+
+/// The crane with its face to the yard, feet planted either side of both tracks.
+fn g_yard() -> GPose { let x = -12.0f32; GPose { body: v(x, 8.6, 0.0), turn: v(3.1416, 0.0, 0.0), feet: [v(x - 5.0, 0.0, -5.2), v(x - 4.0, 0.0, 6.4), v(x + 4.4, 0.0, -5.0), v(x + 5.2, 0.0, 6.2)], head: v(x - 6.6, 8.2, 0.0), look: v(3.1416, 0.25, 0.0), split: 0.10, tip: v(x - 6.4, 10.5, -4.6), hook: v(x - 6.8, 4.6, -4.8), tilt: 0.0, torch: v(x - 6.0, 6.2, 4.4), flame: 0.0, eyes: 1.0 } }
+
+@derive(Copy)
+struct Now { p: bloodshot.Transform3D, pb: BPose, open: f32, light: f32, o: bloodshot.Transform3D, ob: BPose, split: f32, eyes: f32, coil: f32, g: GPose, door: f32, flash: f32, power: f32, lit: f32, train: f32, wind: bloodshot.V3, blink: f32 }
+const HERE: [f32; 3] = [-30.0, 0.05, -2.6]
+fn morse(t: f32) -> f32 { let on = (t > 0.0 && t < 0.16) || (t > 0.34 && t < 0.50) || (t > 0.68 && t < 1.30); if on { 1.0f32 } else { 0.0f32 } }
+/// The flight over the yard, seen from his eyes.
+fn dash(u: f32) -> bloodshot.V3 { path([[-0.5f32, -452.0f32, 4.0f32, 3.0f32], [0.0f32, -412.0f32, 3.0f32, 2.6f32], [0.8f32, -340.0f32, 2.2f32, -1.0f32], [1.5f32, -274.0f32, 3.4f32, -9.5f32], [2.2f32, -214.0f32, 2.6f32, 0.5f32], [2.8f32, -166.0f32, 3.6f32, 4.4f32], [3.4f32, -122.0f32, 2.4f32, -2.0f32], [4.0f32, -82.0f32, 4.4f32, -3.4f32], [4.6f32, -52.0f32, 8.5f32, -2.0f32], [5.2f32, -34.0f32, 14.0f32, 5.0f32]], u) }
+fn now(t: f32, i: u64) -> Now {
+    let u = t - start(i); let stand = turned(v(HERE[0], HERE[1], HERE[2]), 0.0); let breath = 0.012*std.f32.sin(t*2.0)
+    let idle = BPose { hip: v(0.0, 1.070 + breath, 0.0), chest: v(0.05*std.f32.sin(t*0.7), -0.03, 0.0), head: v(0.0, 0.0, 0.0), grip: [2u64, 1u64], ..b_stand() }
+    let n = Now { p: stand, pb: idle, open: 1.0, light: 1.0, o: aloft(v(-14.0, 4.0, -14.0), v(0.0, 1.0, 0.0), v(-1.0, 0.0, 0.2)), ob: p_hover(), split: 0.12, eyes: 1.0, coil: 0.15, g: g_yard(), door: 9.0, flash: 0.0, power: 1.0, lit: 1.0, train: -600.0, wind: v(3.4, 0.0, 4.6), blink: 0.0 }
+    let breathe = 0.10*std.f32.sin(t*1.3); n.g.body = n.g.body.add(v(0.0, breathe, 0.0)); n.g.hook = n.g.hook.add(v(0.25*std.f32.sin(t*0.9), 0.0, 0.35*std.f32.sin(t*0.7)))
+    if i == 0 { n.flash = pulse(u, 1.9) }
+    if i == 1 { n.g.eyes = ramp(0.45, 1.3, u); n.g.split = 0.02 + 0.24*ramp(0.8, 1.7, u); n.g.head = v(-19.0, 9.0 - 0.5*u, 0.0); n.g.look = v(3.1416, 0.1 + 0.15*u, 0.0); n.flash = pulse(u, 0.55) }
+    if i == 2 { n.blink = morse(u - 0.30) }
+    if i == 3 { n.open = mix(0.06, 1.0, ramp(0.10, 0.35, u)); n.light = 0.25 + 2.6*morse(u - 0.55); n.pb.head = v(0.12 - 0.12*ramp(0.0, 0.5, u), -0.05, 0.0) }
+    if i == 4 { let k = ramp(0.0, 3.2, u); n.g.head = mix3(v(-17.0, 12.6, 0.0), v(-23.6, 5.9, -1.2), k); n.g.look = v(3.1416, 0.05 + 0.40*k, 0.0); n.g.split = 0.05 + 0.10*k; n.g.tip = v(-18.6, 11.0, -5.2); n.g.hook = v(-19.4 + 0.3*std.f32.sin(u), 5.2, -6.6); n.pb.head = v(0.0, 0.10 + 0.22*(1.0 - k), 0.0); n.flash = pulse(u, 3.3) }
+    if i == 5 { n.g.head = v(-23.6, 5.9 + 0.10*std.f32.sin(u*2.0), -1.2); n.g.look = v(3.1416 + 0.2*ramp(0.2, 1.0, u), 0.45, 0.0); n.g.split = 0.15 + 0.12*talk(u, 0.1, 1.2, 9.0); n.door = 9.0 - 1.9*ramp(0.75, 2.6, u) }
+    if i >= 6 && i <= 8 { n.g.head = v(-23.6, 5.9, -1.2); n.g.look = v(3.1416, 0.45, 0.0); n.door = 7.2 }
+    if i == 6 { n.pb.head = v(0.0, 0.24, 0.0); n.pb.chest = v(-0.1, 0.04, 0.0); n.light = 0.85 + 0.35*talk(u, 0.25, 1.9, 7.0); n.open = 0.85 }
+    if i == 7 { let k = ramp(0.0, 1.5, u); n.g.head = v(-23.6 - 0.9*k, 5.6 - 0.7*k, -1.4); n.g.look = v(3.1416, 0.45, 0.10*k); n.g.split = 0.14 + 0.14*talk(u, 0.15, 1.4, 8.0) }
+    if i == 8 { n.pb.head = v(-0.25 + 0.25*ramp(0.1, 0.8, u), 0.26, 0.0); n.open = mix(0.85, 0.22, ramp(0.65, 1.05, u)); n.light = mix(0.9, 2.2, ramp(0.6, 1.1, u)); n.pb.grip = [2u64, 2u64] }
+    if i == 9 {
+        let hit = 1.02f32; let up = if u < hit { ramp(0.0, 0.62, u) } else { 1.0f32 }; let down = clamp((u - 0.62)/(hit - 0.62), 0.0, 1.0); let f = mix3(v(-17.0, 0.0, -5.2), v(-26.0, 7.5, -4.4), up); n.g.feet[0] = if u < 0.62 { f } else { mix3(v(-26.0, 7.5, -4.4), v(-29.4, 0.0, -2.8), down*down) }
+        n.g.body = v(-12.0 - 3.0*down, 8.6 - 0.5*down, 0.0); n.g.head = v(-23.0 - 1.4*down, 8.0 - 0.8*down, -0.6); n.g.look = v(3.1416, 0.45, 0.0); n.g.split = 0.28; n.door = 7.2 - 0.6*u
+        let crouch = ramp(0.25, 0.70, u)*(1.0 - ramp(0.74, 0.90, u)); let go = std.f32.max(0.0, u - 0.80); let lift = go*go*11.0 + 2.5*go; let c = BPose { hip: v(-0.05, 1.07 - 0.36*crouch, 0.0), chest: v(0.0, -0.55*crouch, 0.0), lh: v(-0.30*crouch + 0.1, 1.04 - 0.3*crouch, -0.46), rh: v(-0.30*crouch + 0.1, 1.04 - 0.3*crouch, 0.46), grip: [2u64, 2u64], ..b_stand() }
+        let h = v(HERE[0] - 0.05 - 5.0*go*go, HERE[1] + 1.07 - 0.36*crouch + lift, HERE[2] + 0.8*go*go); n.pb = b_mix(c, p_fly(), ramp(0.80, 1.15, u)); let tilt = ramp(0.80, 1.2, u); if u > 0.80 { n.p = aloft(h, mix3(v(0.0, 1.0, 0.0), v(-0.55, 0.84, 0.10), tilt), v(1.0, 0.25, 0.0)) }; n.light = 1.6; n.open = 0.4; n.flash = 0.7*pulse(u, 1.5) }
+    if i == 10 { let h = side_run(u); let d = side_run(u + 0.03).sub(side_run(u - 0.03)).unit(); let bank = 0.35*std.f32.sin(u*1.6 + 0.4); n.p = aloft(h, d.add(v(0.0, 0.05, 0.0)), v(0.15, -1.0, bank)); n.pb = p_fly(); n.pb.lf = v(-0.06 + 0.03*std.f32.sin(u*7.0), 0.02, -0.09); n.light = 1.7; n.open = 0.5; n.wind = v(0.0, 1.0, 0.0) }
+    if i == 11 { let h = dash(u); let d = dash(u + 0.03).sub(dash(u - 0.03)).unit(); n.p = aloft(h, d, v(0.0, -1.0, 0.0)); n.pb = p_fly(); n.wind = v(0.0, 0.5, 0.0); n.door = 6.4; n.g.head = v(-21.0, 9.0, 0.0); n.g.look = v(3.1416, 0.0, 0.0); n.g.split = 0.3; let sw = ramp(4.2, 5.0, u); n.g.tip = v(-20.0, 13.5, -6.0 + 9.0*sw); n.g.hook = mix3(v(-22.0, 9.0, -12.0), v(-33.0, 9.0, 3.0), sw); n.flash = pulse(u, 1.6) + 0.8*pulse(u, 3.6) }
+    if i == 12 || i == 13 {
+        let q = if i == 12 { u } else { u + 3.0 }; let h = path([[0.0f32, -50.0f32, 11.0f32, -1.0f32], [1.2f32, -46.0f32, 8.4f32, -8.5f32], [2.6f32, -44.5f32, 7.4f32, -11.0f32], [4.0f32, -48.0f32, 9.0f32, -10.0f32], [6.2f32, -52.0f32, 9.5f32, -8.0f32]], q); let aim = leg_cut(q).sub(h).unit(); n.p = aloft(h, v(0.0, 1.0, 0.0).add(aim.mul(-0.15)), aim); n.pb = p_hover(); n.pb.lh = v(0.05, 1.05, -0.62); n.pb.rh = v(0.05, 1.05, 0.62); n.pb.chest = v(0.0, -0.18, 0.0)
+        n.open = mix(0.8, 0.10, ramp(0.25, 0.75, q)); n.light = mix(1.0, 5.0, ramp(0.6, 1.1, q)); n.g.head = v(-21.0, 8.4, -1.5); n.g.look = v(3.1416 - 0.3, 0.1, 0.0); n.g.split = 0.3; n.door = 6.0
+        let fall = clamp((q - 2.75)/1.9, 0.0, 1.0); let f = fall*fall; if f > 0.0 { let e = ramp(4.65, 5.4, q); n.g.body = v(-12.0 - 2.0*f, mix(8.6, 3.0, f) + 0.25*std.f32.sin(e*6.28)*(1.0 - e), -11.5*f); n.g.turn = v(3.1416, 0.10*f, 1.15*f); n.g.feet[0] = v(-17.0 - 3.0*f, 0.0, -5.2 - 11.0*f); n.g.feet[2] = v(-7.6 + 1.5*f, 0.0, -5.0 - 8.0*f); n.g.feet[1] = v(-16.0 - 1.0*f, 3.6*f, 6.4 - 7.5*f); n.g.feet[3] = v(-6.8, 4.4*f, 6.2 - 7.0*f); n.g.head = v(-21.0 - 1.0*f, mix(8.4, 1.7, f), -1.5 - 15.0*f); n.g.look = v(2.84, 0.1 + 0.2*f, 0.8*f); n.g.eyes = 1.0 - 0.9*ramp(4.6, 5.6, q); n.g.tip = v(-19.0, mix(10.5, 1.4, f), -4.6 - 17.0*f); n.g.hook = v(-20.0, mix(5.0, 0.6, f), -5.0 - 17.0*f); n.g.torch = v(-18.0, mix(6.2, 1.2, f), 4.0 - 12.0*f) } }
+    if i == 14 { let w = now(start(14) - 0.001, 13); n.g = w.g; n.g.eyes = 0.0; n.g.split = 0.3 + 1.1*ramp(0.0, 0.9, u); n.door = 5.8; let h = path([[0.0f32, -21.6f32, 1.5f32, -16.4f32], [0.6f32, -21.8f32, 1.8f32, -16.2f32], [2.4f32, -22.6f32, 4.8f32, -14.6f32], [4.4f32, -23.6f32, 5.9f32, -13.4f32]], u); n.o = aloft(h, v(0.05*std.f32.sin(u), 1.0, 0.0), v(-1.0, 0.0, 0.35)); let k = ramp(0.6, 2.2, u); n.ob = b_mix(BPose { chest: v(0.0, -0.9, 0.0), head: v(0.0, -0.7, 0.0), lf: v(0.2, 0.45, -0.12), rf: v(0.1, 0.35, 0.12), ..p_hover() }, p_hover(), k); n.ob.rh = v(0.22, 1.10 + 0.10*k, 0.55); n.eyes = ramp(1.2, 1.8, u)*1.3; n.split = 0.05 + 0.18*ramp(1.5, 2.2, u) + 0.12*talk(u, 1.45, 3.6, 8.0); n.coil = 0.1 + 0.9*ramp(2.0, 3.0, u); n.flash = pulse(u, 1.3) }
+    if i >= 15 && i <= 17 { fight(mut n, i, u) }
+    if i >= 18 && i <= 23 { magnet(mut n, i, u) }
+    if i >= 24 && i <= 26 { hold(mut n, i, u) }
+    if i == 27 { n.door = 0.0; n.power = 0.0; n.train = 60.0 + 9.0*u; n.lit = 0.05 }
+    n
+}
+fn side_run(u: f32) -> bloodshot.V3 { v(-70.0 - 52.0*u, 8.2 + 0.9*std.f32.sin(u*1.9), -13.5 - 1.5*std.f32.sin(u*1.1)) }
+fn pulse(u: f32, at: f32) -> f32 { let d = u - at; if d < 0.0 || d > 0.5 { 0.0f32 } else { std.f32.exp(-d*9.0) } }
+fn talk(u: f32, a: f32, b: f32, f: f32) -> f32 { if u < a || u > b { 0.0f32 } else { 0.5 + 0.35*std.f32.sin(u*f*2.9) + 0.25*std.f32.sin(u*f*4.7 + 1.0) } }
+/// Where the beam lands on the crane's near leg.
+fn leg_cut(q: f32) -> bloodshot.V3 { v(-15.6 - 0.9*ramp(1.0, 2.7, q), 6.1 - 1.9*ramp(1.0, 2.7, q), -4.0 - 0.6*ramp(1.0, 2.7, q)) }
+
+fn fight(mut n: Now, i: u64, u: f32) {
+    let c = v(-62.0, 17.0, -8.0); n.door = 5.6; n.g.eyes = 0.0; n.light = 1.7; n.open = 0.5; n.eyes = 1.3; n.coil = 0.5; n.wind = v(2.0, 0.0, 3.0)
+    if i == 15 { let k = u/1.208; let e = std.f32.pow(k, 1.6); let a = mix3(v(-86.0, 13.0, -13.0), c.add(v(-0.62, 0.0, 0.0)), e); let b = mix3(v(-39.0, 15.0, -2.0), c.add(v(0.62, 0.1, 0.0)), e); let da = c.sub(v(-86.0, 13.0, -13.0)).unit(); let db = c.sub(v(-39.0, 15.0, -2.0)).unit(); let w = ramp(0.80, 1.15, u); n.p = aloft(a, mix3(da, v(0.10, 1.0, 0.0), w*0.8), mix3(v(0.0, -1.0, 0.0), da, ramp(0.6, 1.0, u))); n.o = aloft(b, mix3(db, v(-0.10, 1.0, 0.0), w*0.8), mix3(v(0.0, -1.0, 0.0), db, ramp(0.6, 1.0, u))); n.pb = b_mix(p_fly(), p_right(), w); n.ob = b_mix(p_fly(), p_left(), w); return }
+    if i == 16 { let r = 0.18*(1.0 - std.f32.exp(-u*5.0)) + 0.35*u; n.p = aloft(c.add(v(-0.62 - r, 0.1*u, 0.0)), v(-0.10 - 0.2*u, 1.0, 0.0), v(1.0, 0.0, 0.0)); n.o = aloft(c.add(v(0.62 + r, 0.1, 0.0)), v(0.12 + 0.2*u, 1.0, 0.0), v(-1.0, 0.0, 0.0)); let w = ramp(0.25, 0.8, u); n.pb = b_mix(p_right(), p_guard(), w); n.ob = b_mix(p_left(), p_guard(), w); return }
+    // Three quick exchanges, turning round each other.
+    let a = 0.5 + 1.5*u; let mid = c.add(v(3.0*u, 1.5*u, 2.0*u)); let r = 0.60 + 0.10*std.f32.sin(u*9.0); let d = v(std.f32.cos(a), 0.0, std.f32.sin(a)); n.p = aloft(mid.sub(d.mul(r)), v(0.0, 1.0, 0.0).add(d.mul(0.12)), d); n.o = aloft(mid.add(d.mul(r)), v(0.0, 1.0, 0.0).add(d.mul(-0.08)), d.mul(-1.0))
+    let j1 = snap(u, 0.22); let j2 = snap(u, 0.66); let j3 = snap(u, 1.18); n.pb = b_mix(b_mix(p_guard(), p_left(), j1), p_right(), j3); n.pb = b_mix(n.pb, p_hurt(), 0.7*snap(u, 0.70)); n.ob = b_mix(b_mix(p_guard(), p_right(), j2), p_hurt(), std.f32.max(0.45*snap(u, 0.26), snap(u, 1.22)))
+}
+/// Out in 0.1 s, back in 0.25 s.
+fn snap(u: f32, at: f32) -> f32 { ramp(at - 0.12, at, u)*(1.0 - ramp(at + 0.05, at + 0.32, u)) }
+const HAND: [f32; 3] = [-44.0, 15.0, -7.0]
+fn magnet(mut n: Now, i: u64, u: f32) {
+    let m = v(HAND[0], HAND[1], HAND[2]); n.door = 5.4; n.g.eyes = 0.0; n.eyes = 1.4; n.split = 0.16; n.light = 1.2; n.open = 0.7
+    let bob = 0.06*std.f32.sin(u*1.7); let far = v(-64.0, 13.6, -9.0); let face = m.sub(far).unit(); n.o = aloft(m.add(v(0.0, bob, 0.0)), v(0.0, 1.0, 0.0), face.mul(-1.0)); n.ob = p_magnet(); let near = m.sub(face.mul(1.12)).add(v(0.0, -0.05, 0.0))
+    if i == 18 { n.coil = 0.15 + 2.6*ramp(0.5, 1.7, u); let up = ramp(0.0, 0.5, u); n.ob = b_mix(p_hover(), p_magnet(), up); n.ob.grip = if u > 0.42 { [2u64, 0u64] } else { [2u64, 2u64] }; let w = ramp(1.0, 2.0, u); n.p = aloft(far, v(0.0, 1.0, 0.0), face); n.pb = b_mix(p_guard(), p_dragged(), w); n.wind = v(3.0, 0.0, 3.0).add(face.mul(5.0*w)); return }
+    if i == 19 { n.coil = 2.8; let k = std.f32.pow(clamp(u/1.58, 0.0, 1.0), 1.9); let h = mix3(far, near, k); n.p = aloft(h.add(shake(u, 0.35, 0.05)), v(0.0, 1.0, 0.0).add(face.mul(0.45 - 0.2*k)), face); n.pb = p_dragged(); n.pb.lf = v(-0.30 + 0.08*std.f32.sin(u*11.0), 0.30, -0.20); n.pb.rf = v(-0.46, 0.18 + 0.08*std.f32.sin(u*9.0), 0.18); n.wind = v(0.0, 1.0, 2.0); return }
+    if i == 20 { n.coil = 2.6 + 0.3*std.f32.sin(u*20.0); n.split = 0.12 + 0.16*std.f32.max(talk(u, 0.4, 2.7, 6.5), talk(u, 2.85, 4.1, 6.0)); n.ob.head = v(0.12*std.f32.sin(u*0.8), -0.12 + 0.05*u*0.3, 0.10*ramp(0.0, 2.0, u)); n.p = aloft(near.add(shake(u, 0.3, 0.008)), v(0.0, 1.0, 0.0).add(face.mul(0.10)), face); n.pb = p_dragged(); n.pb.lh = v(0.46, 1.50, -0.16 + 0.02*std.f32.sin(u*13.0)); n.pb.rh = v(0.46, 1.40, 0.10 + 0.02*std.f32.sin(u*15.0)); n.pb.head = v(-0.1, 0.10, 0.0); n.wind = face.mul(-5.0).add(v(0.0, 0.0, -2.0)); return }
+    if i == 21 { let k = u - std.f32.floor(u + 0.001); let b = snap(k, 0.34); n.coil = 1.6; n.ob = b_mix(p_magnet(), p_left(), std.f32.max(ramp(0.0, 0.18, k)*0.0, b)); n.ob.rh = p_magnet().rh; n.ob.roll = p_magnet().roll; n.ob.wrist = p_magnet().wrist; n.ob.grip = [2u64, 0u64]; let kick = ramp(0.30, 0.42, k); n.p = aloft(near.add(face.mul(-0.10*kick)).add(v(0.0, -0.05*kick, 0.0)), v(0.0, 1.0, 0.0).add(face.mul(0.10 - 0.30*kick)), face); n.pb = b_mix(p_dragged(), p_hurt(), kick); n.wind = face.mul(-5.0); n.light = 1.2 - 0.9*kick; return }
+    if i == 22 { n.coil = 1.6; n.p = aloft(near.add(v(0.0, -0.06 + 0.03*u, 0.0)), v(0.0, 1.0, 0.0), face); let w = ramp(0.2, 1.0, u); n.pb = b_mix(p_hurt(), p_guard(), w); n.pb.head = v(0.45*(1.0 - w), 0.35*(1.0 - w), 0.0); n.wind = face.mul(-4.0); n.light = 0.3 + 1.6*ramp(0.9, 2.2, u); let notch = std.f32.floor(clamp((u - 0.25)/0.42, 0.0, 4.0)); n.open = 0.9 - 0.19*notch; return }
+    // Into the palm on the count, and away.
+    let hit = 0.75f32; let w = ramp(0.35, hit, u); let after = std.f32.max(0.0, u - hit); n.coil = if u < hit { 2.8f32 } else { 2.4*std.f32.exp(-after*5.0)*(if rnd((u*24.0).to_u64(), 3) > 0.4 { 1.0f32 } else { 0.2f32 }) }
+    let lean = mix(-0.25, 0.35, w); n.p = aloft(near.add(face.mul(-0.55 + 0.62*w + 0.5*(1.0 - std.f32.exp(-after*3.0)))).add(v(0.0, 0.0, 0.0)), v(0.0, 1.0, 0.0).add(face.mul(lean)), face); n.pb = b_mix(BPose { rh: v(-0.25, 1.62, 0.46), ..p_left() }, p_right(), w); n.light = 2.4; n.open = 0.4; n.wind = face.mul(-6.0)
+    let q = after; let fly = m.add(face.mul(9.0*q)).add(v(0.0, 1.5*q - 5.5*q*q, -16.0*q)); n.o = aloft(fly, v(0.0, std.f32.cos(q*3.2), -std.f32.sin(q*3.2)).add(face.mul(0.4*std.f32.min(q*3.0, 1.0))), face.mul(-1.0)); if q > 0.0 { n.ob = b_mix(p_magnet(), p_hurt(), ramp(0.0, 0.15, q)); n.eyes = 1.4 - 1.2*ramp(0.6, 1.6, q) }
+}
+fn hold(mut n: Now, i: u64, u: f32) {
+    let z = -1.55f32; let fallv = 5.4f32; let catch_ = 1.55f32
+    let y = if i == 24 { let d0 = 8.6 - 1.3*u*u; if u < catch_ { d0 } else { 5.05 + 0.42*std.f32.exp(-(u - catch_)*2.4) } } else if i == 25 { 4.98 - 0.02*u + 0.03*std.f32.sin(u*9.0) + 0.015*std.f32.sin(u*23.0) } else { if u < 1.05 { 4.86 - 0.05*u } else { std.f32.max(0.0, 4.80 - 9.0*(u - 1.05)*(u - 1.05)) } }
+    n.door = y; let under = v(-0.72, y - 2.16 + 1.075, z); n.wind = v(3.0, 0.0, 4.0); n.light = 1.5; n.open = 1.0; n.g.eyes = 0.0; n.train = -900.0
+    if i == 24 { let k = clamp(u/catch_, 0.0, 1.0); let from = v(-44.0, 13.0, -7.0); let h = path([[0.0f32, -44.0f32, 13.0f32, -7.0f32], [0.7f32, -20.0f32, 6.0f32, -4.0f32], [1.25f32, -5.0f32, 3.4f32, -2.0f32], [1.55f32, -0.72f32, 3.95f32, -1.55f32]], std.f32.min(u, 1.5499)); let d = v(1.0, -0.15, 0.15); let w = ramp(1.05, 1.5, u); n.p = aloft(if u < catch_ { h } else { under }, mix3(d, v(0.0, 1.0, 0.0), w), mix3(v(0.1, -1.0, 0.0), v(-1.0, 0.0, 0.25), w)); n.pb = b_mix(p_fly(), p_hold(), w); n.pb.grip = if u > 1.3 { [0u64, 0u64] } else { [2u64, 2u64] }; n.train = -330.0 + 27.0*u; return }
+    let strain = 0.006*std.f32.sin(u*31.0); n.p = aloft(under.add(v(strain, 0.0, -strain)), v(0.0, 1.0, 0.03*std.f32.sin(u*3.0)), v(-1.0, 0.0, 0.25)); n.pb = p_hold(); n.pb.head = v(-0.25, 0.10 - 0.25*ramp(2.0, 4.0, u), 0.0); n.pb.chest = v(0.0, -0.10 + 0.04*std.f32.sin(u*2.2), 0.0)
+    if i == 25 { n.train = -118.0 + 27.0*u; n.light = 2.2 + 0.2*std.f32.sin(u*40.0); n.g.eyes = 0.0; return }
+    // The last coach is out. He lets the door go and sinks.
+    n.train = 17.0 + 27.0*u; let s = std.f32.max(0.0, u - 1.0); let k = ramp(1.0, 2.1, u); n.p = aloft(mix3(under, v(-3.1, 0.62, -1.9), k).add(v(0.0, if u > 1.0 { 0.0f32 } else { 0.0f32 }, 0.0)), v(-0.10*k, 1.0, 0.06*k), v(-1.0, 0.0, 0.25)); n.pb = b_mix(p_hold(), BPose { hip: v(0.0, 1.075, 0.0), chest: v(0.0, -0.45, 0.0), head: v(0.1, -0.45, 0.0), lh: v(0.34, 0.72, -0.26), rh: v(0.30, 0.68, 0.30), lf: v(0.22, 0.48, -0.16), rf: v(-0.42, 0.46, 0.16), heel: v(0.0, -0.9, 0.0), grip: [1u64, 1u64], ..b_stand() }, k)
+    let out = ramp(1.9, 3.1, u); let f = if rnd((u*14.0).to_u64(), 9) < 0.35 { 0.35f32 } else { 1.0f32 }; n.light = 1.6*(1.0 - out)*(if u > 1.7 { f } else { 1.0f32 }); n.power = 1.0 - ramp(2.2, 3.2, u); n.lit = 0.5
+}
+
+fn lens3(eye: bloodshot.V3, aim: bloodshot.V3, f: f32, stop: f32, roll: f32) -> bloodshot.Camera3D { bloodshot.Camera3D { roll_deg: roll, ..shot(eye, aim, eye.distance(aim), f, stop) } }
+fn view(t: f32, i: u64) -> bloodshot.Camera3D {
+    let u = t - start(i); let k = clamp(u*24.0/(CUT[i + 1] - CUT[i]).to_f32(), 0.0, 1.0); let n = now(t, i); let h = n.p.point(v(0.0, 1.45, 0.0)); let o = n.o.point(v(0.0, 1.45, 0.0)); let jit = shake(t, 0.12, 0.010)
+    if i == 0 { let e = ramp(0.0, 1.0, k)*0.6 + k*0.4; return lens3(mix3(v(-34.0, 12.0, -52.0), v(-13.0, 33.0, -30.0), e), mix3(v(-10.0, 13.0, -30.0), v(34.0, 5.0, 6.0), e), 0.022, 8.0, 0.0) }
+    if i == 1 { return lens3(mix3(v(-30.5, 5.2, 3.6), v(-27.6, 6.0, 2.2), k).add(jit), n.g.head.add(v(0.0, 0.1, 0.0)), 0.040, 4.0, -3.0) }
+    if i == 2 { let w = window_at(); return lens3(mix3(v(24.6, 1.0, -3.4), v(23.4, 1.5, -5.2), k).add(jit), w.add(v(-0.9, -1.2 + 0.5*k, 0.0)), 0.028, 5.6, 0.0) }
+    if i == 3 { return lens3(mix3(v(-28.55, 1.78, -3.75), v(-28.75, 1.86, -3.45), k).add(jit.mul(0.3)), v(-30.0, 1.92, -2.62), 0.055, 2.8, 0.0) }
+    if i == 4 { return lens3(mix3(v(-35.2, 0.75, -4.9), v(-33.9, 1.05, -4.5), k).add(jit.mul(0.6)), mix3(v(-20.0, 6.8, -0.8), v(-22.5, 4.6, -1.4), ramp(0.0, 0.85, k)), 0.021, 8.0, 0.0) }
+    if i == 5 { return lens3(mix3(v(-28.6, 3.0, 5.2), v(-28.0, 3.2, 4.2), k).add(jit), mix3(v(-22.0, 5.8, -0.8), v(-15.0, 6.0, -0.6), ramp(0.35, 0.9, k)), 0.024, 8.0, 2.0) }
+    if i == 6 { return lens3(mix3(v(-28.0, 1.35, -1.35), v(-28.25, 1.45, -1.50), k).add(jit.mul(0.3)), v(-30.0, 1.66, -2.62), 0.036, 2.8, 0.0) }
+    if i == 7 { return lens3(mix3(v(-29.0, 2.3, -3.4), v(-28.6, 2.2, -3.0), k).add(jit), n.g.head.add(v(-0.4, -0.05, 0.0)), 0.030, 4.0, 4.0) }
+    if i == 8 { return lens3(mix3(v(-29.05, 1.95, -3.95), v(-29.15, 1.95, -3.70), k), v(-29.98, 1.93, -2.62), 0.070, 2.8, 0.0) }
+    if i == 9 { let up = ramp(0.75, 2.2, u); let q = std.f32.exp(-std.f32.max(0.0, u - 1.02)*5.0)*(if u > 1.02 { 1.0f32 } else { 0.0f32 }); let hp = n.p.point(v(0.0, 1.1, 0.0)); let go = ramp(1.30, 2.35, u); return lens3(mix3(v(-39.4, 0.8, 1.9), hp.add(v(-3.6, -2.7, 2.9)), go*go).add(shake(u, 1.0, 0.16*q + 0.02*go)), mix3(v(-28.0, 3.2, -2.6), n.p.point(v(0.0, 1.2, 0.0)), up), mix(0.021, 0.024, go), 8.0, -4.0*up - 7.0*go) }
+    if i == 10 { let s = mix(1.0, -1.0, ramp(0.1, 0.95, k)); return lens3(h.add(v(1.9 - 5.2*k, 1.0 - 0.9*k, -3.1 + 0.7*k)).add(shake(t, 0.6, 0.03)), h.add(v(0.35*s, -0.05, 0.0)), 0.027, 5.6, 6.0*std.f32.sin(u*1.4)) }
+    if i == 11 { let e = dash(u); let a = dash(u + 0.42); let side = dash(u + 0.35).sub(dash(u)).unit().sub(dash(u + 0.05).sub(dash(u - 0.05)).unit()); return lens3(n.p.point(v(-0.24, 1.78, -0.02)).add(shake(t, 0.7, 0.02)), mix3(a, v(-20.0, 9.0, 0.0), ramp(3.5, 4.3, u)), 0.0135, 11.0, clamp(side.z*95.0, -38.0, 38.0)) }
+    if i == 12 { let e = ramp(0.0, 0.5, k); return lens3(mix3(v(-46.4, 9.6, -5.4), v(-49.0, 9.9, -7.6), k).add(jit), mix3(h.add(v(0.0, 0.25, 0.0)), leg_cut(u), ramp(0.28, 0.62, k)*0.72), 0.026, 8.0, 0.0) }
+    if i == 13 { let q = std.f32.exp(-std.f32.max(0.0, u - 1.65)*3.0)*(if u > 1.65 { 1.0f32 } else { 0.0f32 }); return lens3(mix3(v(-39.0, 2.2, -1.0), v(-35.0, 1.7, -4.4), k).add(shake(u, 1.0, 0.22*q)), mix3(v(-13.0, 8.0, -3.0), v(-17.0, 3.2, -11.0), ramp(0.1, 0.75, k)), 0.021, 8.0, 3.0*k) }
+    if i == 14 { return lens3(mix3(v(-27.6, 1.1, -11.8), v(-26.4, 4.7, -12.2), ramp(0.1, 0.75, k)).add(jit.mul(0.6)), mix3(v(-21.8, 2.2, -16.0), o.add(v(0.0, 0.22, 0.0)), ramp(0.15, 0.55, k)), mix(0.026, 0.038, k), 4.0, 0.0) }
+    let c = v(-62.0, 17.0, -8.0)
+    if i == 15 { let a = n.p.point(v(0.0, 1.1, 0.0)); let b = n.o.point(v(0.0, 1.1, 0.0)); let d = b.sub(a).unit(); let e = ramp(0.50, 1.14, u); let side = v(d.z*-1.0, 0.0, d.x).unit()
+        let chase = a.sub(d.mul(3.7 - 0.9*u)).add(side.mul(1.15)).add(v(0.0, 0.95, 0.0)); let wide = c.add(v(0.4, -0.5, 4.9)); let turn = mix3(chase, wide, e).add(v(0.0, 0.0, 2.2*std.f32.sin(3.1416*e)))
+        return lens3(turn.add(shake(t, 0.6, 0.03)), mix3(mix3(a, b, 0.55), c.add(v(0.0, 0.4, 0.0)), e), mix(0.018, 0.021, e), 8.0, -9.0*(1.0 - e)) }
+    if i == 16 { let q = std.f32.exp(-u*6.0); return lens3(c.add(v(0.5, 0.15, 2.7 + 0.7*k)).add(shake(u, 1.0, 0.10*q)), c.add(v(0.0, 0.42, 0.0)), 0.030, 5.6, 8.0 - 5.0*k) }
+    if i == 17 { let m = mix3(h, o, 0.5); let a = 0.6 + 1.5*u + 1.35; return lens3(m.add(v(2.9*std.f32.cos(a), 0.3 - 0.8*k, 2.9*std.f32.sin(a))).add(shake(t, 0.8, 0.03)), m.add(v(0.0, 0.05, 0.0)), 0.025, 5.6, -6.0 + 14.0*k) }
+    let palm = n.o.point(v(0.66, 1.56, 0.26))
+    if i == 18 { return lens3(mix3(palm.add(v(-1.05, 0.10, 0.55)), palm.add(v(-3.6, -1.0, 2.6)), ramp(0.45, 1.0, k)).add(jit.mul(0.4)), mix3(palm, o.add(v(0.0, -0.1, 0.0)), ramp(0.45, 1.0, k)), 0.030, 4.0, 0.0) }
+    if i == 19 { return lens3(mix3(v(-60.5, 13.6, -4.4), v(-47.0, 14.9, -3.9), ramp(0.15, 1.0, k)).add(shake(t, 0.6, 0.03)), mix3(h, o, 0.25*k), 0.024, 5.6, 5.0) }
+    if i == 20 { let m = mix3(h, o, 0.5).add(v(0.0, 0.26, 0.0)); let a = 1.05 - 0.75*k; return lens3(m.add(v(0.4 - 0.7*std.f32.cos(a + 1.2), -0.10 + 0.15*k, 1.95 - 0.35*k)).add(jit.mul(0.3)), mix3(m, o.add(v(0.0, 0.32, 0.0)), 0.10 + 0.25*k), 0.034, 2.8, 2.0) }
+    if i == 21 { let q = u - std.f32.floor(u + 0.001); let z = if q > 0.34 { std.f32.exp(-(q - 0.34)*7.0) } else { 0.0f32 }; let m = mix3(h, o, 0.45).add(v(0.0, 0.2, 0.0)); return lens3(m.add(v(-0.9, 0.1, 2.3 - 0.25*q)).add(shake(q, 1.0, 0.05*z)), m, 0.030, 4.0, -4.0) }
+    if i == 22 { return lens3(h.add(v(0.95 - 0.1*k, 0.30, 1.35 - 0.35*k)), h.add(v(0.05, 0.42, 0.0)), 0.045, 2.8, 0.0) }
+    if i == 23 { let q = if u > 0.75 { std.f32.exp(-(u - 0.75)*3.5) } else { 0.0f32 }; let m = v(HAND[0], HAND[1], HAND[2]); let g = ramp(0.85, 1.9, u); return lens3(mix3(m.add(v(-0.6, 0.1, 3.0)), m.add(v(-5.0, 1.2, 5.5)), g).add(shake(u, 1.0, 0.10*q)), mix3(m.add(v(-0.4, 0.4, 0.0)), o, g*0.9), 0.027, 5.6, -5.0) }
+    if i == 24 { let q = if u > 1.55 { std.f32.exp(-(u - 1.55)*4.0) } else { 0.0f32 }; return lens3(mix3(v(-13.0, 1.5, 4.6), v(-7.2, 1.7, 3.4), k).add(shake(u, 1.0, 0.12*q)), mix3(v(-6.0, 5.5, -1.5), v(-0.8, 4.3, -1.3), ramp(0.1, 0.7, k)), 0.022, 8.0, 0.0) }
+    if i == 25 { if u < 2.5 { return lens3(mix3(v(-8.6, 1.9, -3.6), v(-7.4, 2.3, -3.8), u/2.5).add(shake(t, 0.5, 0.012)), v(-0.7, 3.9, -0.2), 0.024, 8.0, 0.0) }; let q = (u - 2.5)/2.5; return lens3(mix3(v(-2.8, 3.55, -3.2), v(-3.0, 3.75, -2.4), q).add(shake(t, 0.7, 0.010)), h.add(v(0.0, 0.25, 0.25)), 0.032, 4.0, 0.0) }
+    if i == 26 { let g = ramp(0.9, 2.0, u); let q = if u > 1.78 { std.f32.exp(-(u - 1.78)*4.0) } else { 0.0f32 }; return lens3(mix3(v(-7.4, 2.6, -4.2), v(-5.6, 1.05, -3.4), g).add(shake(u, 1.0, 0.10*q)), mix3(v(-0.7, 3.8, -0.6), n.p.point(v(0.05, 1.45, 0.0)), g), mix(0.026, 0.040, ramp(1.8, 3.5, u)), 4.0, 0.0) }
+    let w = window_at(); lens3(mix3(v(19.8, 2.6, -5.4), v(4.5, 20.0, 3.0), ramp(0.18, 1.0, k)), mix3(w, v(70.0, 4.0, -1.0), ramp(0.12, 0.95, k)), mix(0.045, 0.019, ramp(0.15, 0.7, k)), 8.0, 0.0)
+}
+fn window_at() -> bloodshot.V3 { v(12.0 + 0.7 + 2.3*3.0 + 0.6, 1.0 + 3.1 + 0.77, -24.0 + 11.0 + 0.03) }

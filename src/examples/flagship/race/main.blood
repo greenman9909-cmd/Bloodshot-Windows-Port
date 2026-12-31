@@ -1,0 +1,254 @@
+/// RED LINE. An engine comes apart in the air, goes back together on the beat, and races.
+/// 144 beats a minute at 24 pictures a second: ten pictures to the beat, so every cut lands on one.
+namespace bloodshot.race
+
+@derive(Copy)
+struct Dial { ex: f32, ey: f32, ez: f32, ax: f32, ay: f32, az: f32, focal: f32, free: f32, key: f32, exposure: f32 }
+fn num(mut p: bloodshot.FilmParams, move name: str, initial: f64, lo: f64, hi: f64) -> f32 fails { bloodshot.Error } {
+    p.float(bloodshot.FloatParam { name, domain: .Look, initial, min: lo, max: hi, help: "director control" })?.to_f32()
+}
+fn dials(mut p: bloodshot.FilmParams) -> Dial fails { bloodshot.Error } {
+    Dial { ex: num(mut p, "ex", 5.0, -2000.0, 2000.0)?, ey: num(mut p, "ey", 1.2, -50.0, 200.0)?, ez: num(mut p, "ez", 4.0, -2000.0, 2000.0)?, ax: num(mut p, "ax", 0.0, -2000.0, 2000.0)?, ay: num(mut p, "ay", 0.6, -50.0, 200.0)?, az: num(mut p, "az", 0.0, -2000.0, 2000.0)?
+        focal: num(mut p, "focal", 0.050, 0.01, 0.4)?, free: num(mut p, "free", 0.0, 0.0, 1.0)?, key: num(mut p, "key", 1.0, 0.0, 20.0)?, exposure: num(mut p, "exposure", 1.0, 0.05, 20.0)? }
+}
+
+const BEAT: f32 = 0.41666667
+@derive(Copy)
+struct Rig { set: Dial, car: Car, eng: Engine, world: World }
+
+// ---------------------------------------------------------------- the workshop
+
+/// How far apart things are at film time `t`: out with weight, back in fast, each group a quarter beat after the last.
+fn away(t: f32, from: f32, back: f32) -> f32 {
+    let out = ramp(from*BEAT, (from + 2.6)*BEAT, t); let home = ui.clamp01((t - back*BEAT)/(0.55*BEAT))
+    out*(1.0 - home*home*home)
+}
+fn spread(t: f32) -> Beat {
+    let e = [0.0f32; 10]
+    // Outside first on the way out, inside first on the way home, so nothing has to pass through anything.
+    let from = [26.4f32, 26.8f32, 27.3f32, 28.0f32, 28.9f32, 28.4f32, 27.2f32, 26.0f32, 26.6f32, 28.4f32]
+    let back = [57.5f32, 57.3f32, 57.0f32, 56.6f32, 56.2f32, 56.6f32, 56.9f32, 57.6f32, 57.3f32, 56.7f32]
+    for i in 0..10u64 { e[i] = away(t, from[i], back[i]) }
+    let up = ramp(22.0*BEAT, 25.2*BEAT, t)
+    // Gearbox end up first, clear of the wing, then level once it is over the car.
+    let tip = 0.92*ramp(0.0, 0.16, up)*(1.0 - ramp(0.52, 0.95, up)); let ct1 = std.f32.cos(tip); let st1 = std.f32.sin(tip)
+    let home = bloodshot.Transform3D { x: v(ct1, -st1, 0.0), y: v(st1, ct1, 0.0), origin: v(-1.17 + 0.10*ramp(0.0, 0.2, up)*(1.0 - ramp(0.6, 1.0, up)), 0.42 + 1.80*up, 0.0), ..bloodshot.Transform3D {} }
+    if t >= 52.0*BEAT {
+        // While the car comes apart the engine stands behind it, then runs in under the lifted shell and drops.
+        let slide = ui.clamp01((t - 57.7*BEAT)/(0.95*BEAT)); let run = slide*slide*(3.0 - 2.0*slide); let drop = ramp(0.72, 1.0, slide)
+        home = bloodshot.Transform3D { origin: v(-1.17 - 2.75*(1.0 - run), mix(1.02, 0.42, drop), 0.0), ..bloodshot.Transform3D {} }
+    }
+    let turn = 2.2*t + 4.2*(clamp(t, 39.5*BEAT, 44.0*BEAT) - 39.5*BEAT)
+    Beat { home, turn, spin: 1.6*t + 9.0*std.f32.max(t - 50.4*BEAT, 0.0)*std.f32.max(t - 50.4*BEAT, 0.0), e }
+}
+fn parts(t: f32) -> Apart {
+    Apart { shell: away(t, 51.4, 58.75), glass: away(t, 50.8, 59.0), cover: away(t, 16.6, 59.42), off: away(t, 18.8, 59.30), wheels: away(t, 47.4, 58.4), guts: true }
+}
+fn still_pose(t: f32) -> Pose { let r = ride(0.0, 0.0, 0.0, 0.0); let p = pose(r, t); Pose { roll: 0.4 + 1.1*away(t, 48.0, 58.5)*(t - 48.0*BEAT), rear: 0.4 + 1.1*away(t, 48.0, 58.5)*(t - 48.0*BEAT), steer: 0.0, ..p } }
+
+fn studio(r: Rig, mut s: bloodshot.Scene3D, t: f32, shutter: f32) {
+    let w = now(t); let one = now(t + shutter); let last = if one.c == w.c { one.x } else { 1.0 }
+    let c0 = if r.set.free > 0.5 { free_camera(r.set) } else { bench(w.cam, w.x, t) }; let c1 = if r.set.free > 0.5 { c0 } else { bench(w.cam, last, t + shutter) }
+    let beat = t/BEAT; let pulse = std.f32.exp(-3.2*(beat - std.f32.floor(beat)))
+    // Dark at first, up with the heavy bars, out for the silence.
+    let wake = (0.05 + 0.40*ramp(14.0, 19.0, beat) + 0.55*ramp(31.0, 33.0, beat))*(1.0 - 0.96*ramp(59.8, 60.3, beat))
+    let air = v(0.010, 0.012, 0.017).mul(0.35 + wake)
+    s.begin_shutter(c0, c1, bloodshot.Trace3D { spp: 64u32, bounces: 6u32, sample_key: .Some((t*24.0 + 0.5).to_u64()), denoise_passes: 3u32, coverage_filter: 0.5, environment: air, zenith: air.mul(0.6), exposure: 1.15*r.set.exposure, firefly_limit: 4.0, filter_glossy: 0.6
+        fog: bloodshot.Fog { density: 0.010, height_falloff: 0.10, color: v(0.014, 0.018, 0.026).mul(0.3 + wake), max_opacity: 0.8 } })
+    let p0 = still_pose(t); let p1 = still_pose(t + shutter); let lit = if beat >= 60.0 { 0.0f32 } else { 0.0f32 }
+    draw_car(r.car, r.eng, mut s, p0, p1, Look { tone: 1.0, lamp: lit, hot: 0.0, wet: false, inside: false, a0: parts(t), a1: parts(t + shutter) })
+    draw_engine(r.eng, mut s, spread(t), spread(t + shutter))
+    draw_hall(r.world, mut s, t, wake)
+    let k = r.set.key; let card = r.car.card
+    if beat < 16.0 {
+        // A single strip of light travels down the bodywork, so the shape draws itself.
+        let u = w.x; let hub = [1.2f32, 1.3f32, 2.0f32, 0.5f32, -1.3f32, -2.0f32, -2.2f32, -2.2f32][w.c]; let x = hub + mix(-1.7, 1.7, u)
+        s.aimed_silk(card, bloodshot.AimedSilk { position: v(x, 2.3, 1.5), target: v(x*0.7, 0.5, 0.0), up: v(0.0, 0.0, 1.0), width: 0.35, height: 3.4, flux: v(120.0, 140.0, 175.0).mul(k) })
+        s.aimed_silk(card, bloodshot.AimedSilk { position: v(-x, 1.0, 3.4), target: v(0.0, 0.5, 0.0), width: 3.0, height: 0.25, flux: v(34.0, 15.0, 6.0).mul(k) })
+        if hub > 1.9 || hub < -1.9 { let f = if hub > 0.0 { 1.0f32 } else { -1.0f32 }; s.aimed_silk(card, bloodshot.AimedSilk { position: v(4.8*f, 1.7, -1.6 + 3.2*u), target: v(2.0*f, 0.6, 0.0), width: 1.8, height: 0.22, flux: v(60.0, 66.0, 78.0).mul(k) }) }
+        return
+    }
+    if beat >= 60.0 { s.aimed_silk(card, bloodshot.AimedSilk { position: v(3.0, 3.0, -2.6), target: v(1.4, 0.6, 0.0), width: 3.2, height: 0.20, flux: v(95.0, 112.0, 148.0).mul(k*(0.35 + 0.65*w.x)) }); return }
+    let e = spread(t).home.origin; let mid = if beat >= 48.0 { v(0.2, 0.7, 0.0) } else { v(-1.17, mix(0.8, e.y, 0.8), 0.0) }
+    s.aimed_silk(card, bloodshot.AimedSilk { position: mid.add(v(0.6, 2.9, 1.2)), target: mid, up: v(1.0, 0.0, 0.0), width: 1.6, height: 3.4, flux: v(205.0, 212.0, 224.0).mul(k*(if w.cam == 64 { 0.45f32 } else { 1.0f32 })*(0.30 + 0.70*wake)*(0.86 + 0.22*pulse)) })
+    s.aimed_silk(card, bloodshot.AimedSilk { position: mid.add(v(-3.0, 0.8, -2.6)), target: mid, width: 1.0, height: 2.6, flux: v(120.0, 185.0, 310.0).mul(k*(0.4 + 0.6*wake)) })
+    s.aimed_silk(card, bloodshot.AimedSilk { position: mid.add(v(3.4, 0.2, 2.4)), target: mid, width: 0.5, height: 2.2, flux: v(120.0, 62.0, 26.0).mul(k*(0.35 + 0.65*wake)) })
+}
+
+// ---------------------------------------------------------------- the race
+
+/// Both cars, the clock of the action and where the lens is, for one race shot.
+@derive(Copy)
+struct Take { a: Ride, b: Ride, t: f32, eye: bloodshot.V3, aim: bloodshot.V3, focus: f32, focal: f32, stop: f32, shake: f32, inside: u64, start: f32, fast: f32 }
+fn slid(r: Ride, k0: f32, k1: f32, from: f32, to: f32) -> Ride { Ride { k0, k1, ka: from, kb: to, ..r } }
+fn swerve(r: Ride, l1: f32, from: f32, to: f32) -> Ride { Ride { l1, la: from, lb: to, ..r } }
+
+fn take(n: u64, u: f32, k: f32) -> Take {
+    // Riding with a car: lens and aim in that car's road frame.
+    let none = ride(-400.0, 0.0, 0.0, 0.0); let o = v(0.0, 0.0, 0.0)
+    let base = Take { a: none, b: none, t: u, eye: o, aim: o, focus: 3.0, focal: 0.040, stop: 4.0, shake: 0.004, inside: 0, start: 1.0, fast: 1.0 }
+    if n == 13 { let a = Ride { hum: 1.0, ..ride(40.0, 0.0, 0.0, 1.95) }; let b = Ride { hum: 1.0, ..ride(40.0, 0.0, 0.0, -1.95) }
+        return Take { a, b, start: u - 2.9, eye: spot_at(mix(46.6, 45.0, k), mix(0.34, 0.50, k), mix(-0.6, 0.5, k)), aim: spot_at(40.9, 0.70, mix(0.45, 0.05, k)), focus: 4.0, focal: 0.029, ..base } }
+    if n == 48 { // Cold start: black street, the lamps stutter on, the car rolls at the lens.
+        let a = Ride { hum: 1.0, ..ride(40.0, 0.0, 1.1, 1.0) }; let b = ride(33.0, 0.0, 0.0, -2.2)
+        return Take { a, b, start: 1.0, eye: spot_at(mix(46.4, 45.6, k), mix(0.30, 0.44, k), mix(-0.5, 0.3, k)), aim: spot_at(mix(41.0, 43.0, k), 0.62, mix(0.9, 0.8, k)), focus: mix(4.2, 2.4, k), focal: 0.034, shake: 0.003, ..base } }
+    if n == 14 { let a = Ride { hum: 1.6, spin: 74.0, ..ride(40.0, 0.6, 2.0, 1.95) }; let b = Ride { hum: 1.6, spin: 70.0, ..ride(40.0, 0.6, 2.0, -1.95) }
+        return Take { a, b, start: 0.1, fast: 0.35, eye: spot_at(mix(40.6, 40.2, k), 0.36, mix(4.35, 4.15, k)), aim: spot_at(38.7, 0.44, 2.6), focus: 2.0, focal: 0.038, shake: 0.007, ..base } }
+    if n == 15 { let a = Ride { spin: 14.0, ..ride(44.0, 11.0, 9.0, 1.95) }; let b = Ride { spin: 14.0, ..ride(45.4, 11.5, 8.6, -1.95) }
+        return Take { a, b, start: 1.0, eye: spot_at(60.5, 0.30, 0.15), aim: spot_at(mix(48.0, 78.0, ramp(0.62, 1.0, k)), mix(0.75, 0.9, k), mix(0.6, 0.0, k)), focus: 7.0, focal: 0.024, shake: 0.010, ..base } }
+    if n == 16 { let a = ride(95.0, 44.0, 6.0, 1.9); let b = ride(98.6, 44.0, 6.6, -1.9); let p = pose(a, u).path
+        return Take { a, b, eye: p.point(v(mix(-3.1, 3.2, ramp(0.0, 1.0, k)), mix(0.55, 0.95, k), mix(3.9, 4.6, k))), aim: p.point(v(mix(-0.5, 0.9, k), 0.55, -0.9)), focus: 3.6, focal: 0.032, ..base } }
+    if n == 17 { let a = ride(150.0, 52.0, 4.0, 1.9); let b = swerve(ride(163.0, 52.0, 4.0, -1.9), -0.6, 0.0, 0.9); let p = pose(a, u).body
+        return Take { a, b, inside: 1, eye: p.point(v(-0.24, 0.985, 0.36)), aim: p.point(v(2.2, 0.915, 0.25)), focus: 1.6, focal: 0.0215, stop: 5.6, shake: 0.0018, ..base } }
+    if n == 18 { let a = ride(140.0, 55.0, 4.0, 1.2); let b = swerve(ride(148.5, 55.0, 3.0, -1.9), 0.3, 0.0, 0.8); let p = pose(b, u).path
+        return Take { a, b, eye: p.point(v(mix(-5.6, -4.2, k), 0.44, mix(1.7, 0.7, k))), aim: p.point(v(-1.2, 0.62, 0.0)), focus: 3.0, focal: 0.030, shake: 0.010, ..base } }
+    if n == 19 { let a = swerve(ride(20.0, 56.0, 4.0, 2.9), -1.7, 0.25, 1.25); let b = swerve(ride(29.0, 55.0, 4.0, -1.7), 2.9, 0.35, 1.35); let p = pose(ride(20.0, 56.0, 4.0, 0.6), u).path
+        return Take { a, b, eye: p.point(v(mix(-9.5, -5.0, k), mix(6.4, 2.7, ramp(0.0, 1.0, k)), mix(-2.6, 1.6, k))), aim: p.point(v(7.0, 0.2, 0.0)), focus: 11.0, focal: 0.030, shake: 0.012, ..base } }
+    if n == 20 { let a = ride(170.0, 58.0, 2.0, 1.6); let b = ride(168.0, 58.0, 2.0, -2.2); let p = pose(a, u).path
+        return Take { a, b, fast: 0.30, eye: p.point(v(mix(2.75, 2.30, k), 0.36, mix(2.15, 1.95, k))), aim: p.point(v(1.20, 0.42, 0.70)), focus: 1.55, focal: 0.040, stop: 2.8, ..base } }
+    if n == 21 { // The bend: two cars sideways past a lens on the kerb.
+        let a = slid(swerve(ride(259.0, 26.5, 0.0, 1.0), 3.6, 0.2, 1.5), -0.10, -0.42, 0.0, 0.9); let b = slid(swerve(ride(251.0, 26.8, 0.0, -1.5), 0.2, 0.3, 1.8), -0.05, -0.38, 0.3, 1.3)
+        let follow = std.f32.min(a.at(u) + 1.2, 322.0)
+        return Take { a, b, eye: spot_at(316.0, 0.62, 6.55), aim: spot_at(follow, 0.55, mix(1.4, 2.6, k)), focus: std.f32.max(spot_at(316.0, 0.62, 6.55).distance(spot_at(follow, 0.55, 2.4)) - 0.6, 1.6), focal: 0.036, shake: 0.004, ..base } }
+    if n == 22 { let a = slid(ride(292.0, 26.0, 0.0, 3.0), -0.42, -0.40, 0.0, 1.0); let b = slid(ride(284.5, 26.0, 0.0, 0.0), -0.36, -0.40, 0.0, 1.0); let p = pose(Ride { k0: 0.0, k1: 0.0, ..a }, u).path
+        return Take { a, b, fast: 0.5, eye: p.point(v(mix(3.5, 2.9, k), 0.42, mix(-3.1, -2.4, k))), aim: p.point(v(0.6, 0.50, -0.4)), focus: 2.9, focal: 0.034, shake: 0.006, ..base } }
+    if n == 23 { let a = slid(ride(304.0, 27.0, 1.0, 3.2), -0.40, -0.30, 0.4, 1.2); let b = slid(ride(296.0, 26.6, 1.0, -0.6), -0.40, -0.34, 0.4, 1.2); let c = spot_at(312.0 + 16.0*k, 0.0, 2.0)
+        return Take { a, b, eye: spot_at(mix(330.0, 342.0, k), mix(11.0, 7.0, k), mix(-15.0, -11.0, k)), aim: c, focus: 19.0, focal: 0.034, shake: 0.010, ..base } }
+    if n == 24 { let a = swerve(slid(ride(347.0, 33.0, 9.0, 3.4), -0.16, 0.0, 0.0, 0.7), 2.3, 0.3, 1.5); let b = slid(ride(352.0, 32.0, 8.0, -1.0), -0.14, 0.0, 0.0, 0.8); let p = pose(ride(347.0, 33.0, 9.0, 1.6), u).path
+        return Take { a, b, eye: p.point(v(mix(-7.0, -5.4, k), mix(0.52, 1.35, k), mix(-1.2, 0.8, k))), aim: p.point(v(3.0, 0.6, mix(0.6, -0.4, k))), focus: 5.6, focal: 0.028, shake: 0.010, ..base } }
+    if n == 25 { let a = swerve(ride(398.0, 50.0, 6.0, 1.9), 1.7, 0.0, 0.8); let b = ride(402.0, 50.0, 4.0, -1.7); let p = pose(b, u).path
+        return Take { a, b, eye: p.point(v(mix(4.9, 4.3, k), 0.40, mix(1.0, 2.0, k))), aim: p.point(v(-0.6, 0.62, 0.8)), focus: 3.0, focal: 0.030, shake: 0.008, ..base } }
+    if n == 26 { let a = ride(90.0, 58.0, 3.0, 1.7); let b = ride(88.6, 58.0, 3.4, -1.7); let p = pose(a, u).body
+        return Take { a, b, eye: p.point(v(mix(0.75, 0.35, k), 1.03, mix(1.85, 1.65, k))), aim: p.point(v(-0.32, 0.95, 0.36)), focus: 1.25, focal: 0.044, stop: 2.8, shake: 0.0024, ..base } }
+    if n == 27 { let a = ride(160.0, 60.0, 4.0, 1.4); let b = ride(166.0, 60.0, 3.0, -1.9); let p = pose(a, u).path
+        return Take { a, b, eye: p.point(v(mix(-4.6, -3.5, k), mix(0.42, 0.62, k), mix(-1.7, 0.9, k))), aim: p.point(v(-1.6, 0.58, -0.1)), focus: 2.0, focal: 0.030, shake: 0.007, ..base } }
+    if n == 28 { let a = ride(566.0, 62.0, 3.0, 1.9); let b = ride(570.0, 61.5, 3.0, -1.9); let p = pose(ride(566.0, 62.0, 3.0, 0.0), u).path
+        return Take { a, b, eye: p.point(v(mix(-10.0, -6.2, k), mix(3.6, 1.5, ramp(0.0, 1.0, k)), 0.4)), aim: p.point(v(12.0, 0.9, 0.0)), focus: 9.0, focal: 0.028, shake: 0.010, ..base } }
+    if n == 29 { let a = ride(676.0, 64.0, 2.0, 1.75); let b = ride(677.0, 64.0, 1.6, -1.75); let p = pose(ride(676.0, 64.0, 2.0, 0.0), u).path
+        return Take { a, b, eye: p.point(v(mix(8.2, 5.6, k), mix(0.95, 0.38, k), mix(-1.8, 1.1, k))), aim: p.point(v(0.4, 0.62, 0.0)), focus: 5.0, focal: 0.032, shake: 0.010, ..base } }
+    if n == 30 { let a = ride(700.0, 66.0, 1.0, 1.55); let b = ride(700.8, 66.0, 1.0, -1.55); let p = pose(ride(700.0, 66.0, 1.0, 0.0), u).path
+        return Take { a, b, fast: 0.45, eye: p.point(v(mix(-3.6, -2.7, k), 0.34, mix(0.10, -0.10, k))), aim: p.point(v(2.0, 0.44, 0.0)), focus: 2.4, focal: 0.022, shake: 0.008, ..base } }
+    if n == 31 { let a = ride(745.0, 66.0, 7.0, 1.75); let b = ride(747.6, 66.0, 2.0, -1.75); let p = pose(ride(746.0, 66.0, 5.0, 0.0), u).path
+        return Take { a, b, eye: p.point(v(mix(-2.2, 2.6, ramp(0.0, 1.0, k)), mix(0.62, 0.80, k), 5.7)), aim: p.point(v(mix(-0.2, 1.0, k), 0.62, 0.0)), focus: 3.6, focal: 0.028, shake: 0.008, ..base } }
+    if n == 32 { // The world slows to a fifteenth: out of the tunnel, nose to nose, rain hanging in the lamps.
+        let q = 0.060*u + 0.012*std.f32.max(u - 4.3, 0.0)*u; let a = ride(981.0, 68.0, 0.0, 1.55); let b = ride(981.5, 68.0, 0.0, -1.55); let c = pose(ride(981.2, 68.0, 0.0, 0.0), q).path
+        let g = mix(-0.50, 2.45, 0.35*k + 0.65*ramp(0.0, 1.0, k)); let d = mix(6.0, 5.2, k)
+        return Take { a, b, t: q, fast: 0.35, eye: c.point(v(1.2 - 1.5*ramp(0.45, 1.0, k) + d*std.f32.cos(g), mix(0.42, 1.05, k), d*std.f32.sin(g))), aim: c.point(v(0.9 - 1.9*ramp(0.45, 1.0, k), 0.58, 0.0)), focus: d - 1.2, focal: 0.034, shake: 0.0, ..base } }
+    if n == 33 { let a = ride(1000.0, 68.0, 12.0, 1.55); let b = ride(1000.5, 68.0, 2.0, -1.55); let p = pose(a, u).path
+        return Take { a, b, eye: p.point(v(mix(4.8, 3.6, k), 0.36, mix(0.9, 0.2, k))), aim: p.point(v(0.6, 0.62, -0.2)), focus: 2.6, focal: 0.026, shake: 0.012, ..base } }
+    if n == 34 { let a = ride(1030.0, 70.0, 8.0, 1.55); let b = ride(1029.0, 70.0, 2.0, -1.55); let p = pose(a, u).path
+        return Take { a, b, fast: 0.22, eye: p.point(v(mix(-2.45, -2.15, k), 0.33, 1.95)), aim: p.point(v(-1.30, 0.40, 0.85)), focus: 1.35, focal: 0.040, stop: 2.8, shake: 0.006, ..base } }
+    if n == 35 { let a = ride(1050.0, 70.0, 8.0, 1.55); let b = ride(1048.0, 70.0, 2.0, -1.55); let p = pose(a, u).body
+        return Take { a, b, inside: 1, eye: p.point(v(0.10, 0.93, mix(-0.12, -0.05, k))), aim: p.point(v(0.45, 0.80, 0.36)), focus: 0.52, focal: 0.028, shake: 0.0022, ..base } }
+    if n == 36 { let a = ride(1070.0, 71.0, 8.0, 1.55); let b = ride(1066.0, 71.0, 2.0, -1.55); let p = pose(a, u).path
+        return Take { a, b, eye: p.point(v(mix(-3.5, -3.2, k), 0.50, 0.55)), aim: p.point(v(-2.0, 0.56, 0.0)), focus: 1.25, focal: 0.036, shake: 0.007, ..base } }
+    if n == 37 { let a = ride(1085.0, 72.0, 8.0, 1.55); let b = ride(1080.0, 72.0, 2.0, -1.55); let p = pose(a, u).path
+        return Take { a, b, eye: p.point(v(3.05, mix(0.50, 0.56, k), mix(1.35, 1.10, k))), aim: p.point(v(1.92, 0.60, 0.62)), focus: 1.0, focal: 0.048, stop: 2.8, shake: 0.005, ..base } }
+    if n == 38 { let a = ride(1040.0, 72.0, 7.0, 1.7); let b = ride(1041.5, 72.0, 0.0, -1.7); let p = pose(b, u).path
+        return Take { a, b, eye: p.point(v(mix(-3.6, 1.8, ramp(0.0, 1.0, k)), mix(0.70, 0.95, k), -3.9)), aim: p.point(v(mix(0.0, 2.4, k), 0.60, 1.6)), focus: 4.2, focal: 0.030, shake: 0.008, ..base } }
+    if n == 39 { let a = swerve(ride(1118.0, 74.0, 3.0, 1.7), -0.6, 0.1, 1.2); let b = ride(1108.0, 72.0, 2.0, -1.4); let p = pose(ride(1112.0, 73.0, 3.0, 0.0), u).path
+        return Take { a, b, eye: p.point(v(mix(18.0, 11.0, k), mix(5.5, 1.6, ramp(0.0, 1.0, k)), mix(5.0, 2.2, k))), aim: p.point(v(2.0, 0.5, 0.0)), focus: 11.0, focal: 0.034, shake: 0.012, ..base } }
+    if n == 40 { let b = ride(1150.0, 72.0, 1.0, -0.4); let a = ride(1160.0, 73.0, 8.0, 0.1); let p = pose(b, u).body
+        return Take { a, b, inside: 2, eye: p.point(v(-0.24, 0.985, 0.36)), aim: p.point(v(2.2, 0.905, 0.22)), focus: 6.0, focal: 0.0235, stop: 5.6, shake: 0.0022, ..base } }
+    if n == 41 { // The left-hander, lens on the barrier side, low.
+        let a = slid(swerve(ride(493.0, 33.0, 0.0, -0.6), -3.2, 0.1, 1.2), 0.12, 0.36, 0.0, 0.8); let b = slid(ride(483.0, 32.5, 0.0, 0.8), 0.05, 0.32, 0.2, 1.2); let at = std.f32.min(a.at(u) + 1.0, 545.0); let eye = spot_at(531.0, 0.55, 6.5)
+        return Take { a, b, eye, aim: spot_at(at, 0.55, -1.0), focus: std.f32.max(eye.distance(spot_at(at, 0.55, -1.6)) - 0.6, 2.0), focal: 0.034, shake: 0.004, ..base } }
+    if n == 42 { let a = slid(ride(505.0, 33.0, 0.0, -2.0), 0.34, 0.34, 0.0, 1.0); let b = ride(490.0, 32.0, 0.0, 0.8); let p = pose(a, u).body
+        return Take { a, b, inside: 1, eye: p.point(v(-0.02, 1.02, mix(0.02, 0.12, k))), aim: p.point(v(0.62, 0.80, 0.34)), focus: 0.66, focal: 0.024, shake: 0.0028, ..base } }
+    if n == 43 { let a = ride(1150.0, 74.0, 4.0, 0.6); let b = ride(1137.0, 72.0, 3.0, -1.4); let p = pose(a, u).path
+        return Take { a, b, eye: p.point(v(mix(6.8, 4.4, k), mix(0.30, 0.46, k), mix(-1.9, 0.8, k))), aim: p.point(v(0.2, 0.64, -0.1)), focus: 3.6, focal: 0.036, shake: 0.010, ..base } }
+    if n == 44 { let a = ride(1180.0, 42.0, 4.0, 0.95); let b = ride(1163.0, 41.0, 4.0, -1.6); let at = a.at(u)
+        return Take { a, b, eye: spot_at(1211.0, 0.24, -0.62), aim: spot_at(std.f32.min(at + 3.0, 1206.0) + 30.0*ramp(0.36, 0.50, k), mix(0.7, 0.8, k), 0.5), focus: std.f32.max(std.f32.abs(1211.0 - at) - 2.2, 1.8), focal: 0.026, shake: 0.010, ..base } }
+    if n == 45 { let a = ride(1282.0, 62.0, 0.0, 0.3); let b = ride(1262.0, 61.0, 0.0, -1.6); let p = pose(a, u).path
+        return Take { a, b, eye: p.point(v(mix(-7.5, -5.2, k), mix(0.9, 0.5, k), mix(2.4, 1.5, k))), aim: p.point(v(4.0, mix(1.9, 1.0, k), 0.0)), focus: 5.0, focal: 0.028, shake: 0.010, ..base } }
+    // The stop: the tail comes round, the nose finds the lens, the discs glow.
+    let a = Ride { hum: 0.8, ..slid(ride(1372.0, 26.0, -11.0, 1.5), 0.0, 1.36, 0.30, 2.20) }; let b = ride(1318.0, 27.0, -6.6, -2.9)
+    if n == 46 { let eye = spot_at(mix(1409.0, 1406.6, ramp(0.3, 1.0, k)), mix(0.36, 0.62, k), mix(-3.4, -3.0, k)); let c = pose(a, u).root.origin
+        return Take { a, b, eye, aim: c.add(v(0.0, 0.60, 0.0)), focus: std.f32.max(eye.distance(c) - 1.7, 2.0), focal: 0.040, shake: 0.002, ..base } }
+    let still = 4.166667f32 + u; let c = pose(a, still).root.origin; let from = spot_at(1406.6, 0.62, -3.0); let to = c.add(from.sub(c).mul(0.80)).add(v(0.0, -0.05, 0.0))
+    Take { a, b, t: still, eye: from.lerp(to, 0.5*k + 0.5*k*k), aim: c.add(v(0.0, mix(0.60, 0.56, k), 0.0)), focus: from.distance(c)*(1.0 - 0.2*k) - 1.7, focal: 0.040, shake: 0.0012, ..base }
+}
+fn lens(q: Take, t: f32) -> bloodshot.Camera3D {
+    let j = v(std.f32.sin(t*17.0)*0.6, std.f32.sin(t*23.0 + 1.0), std.f32.sin(t*13.0 + 2.0)*0.6).mul(q.shake)
+    shot(q.eye.add(j), q.aim.add(j.mul(0.5)), q.focus, q.focal, q.stop)
+}
+fn free_camera(d: Dial) -> bloodshot.Camera3D { let a = v(d.ex, d.ey, d.ez); let b = v(d.ax, d.ay, d.az); shot(a, b, a.distance(b), d.focal, 8.0) }
+
+fn race(r: Rig, mut s: bloodshot.Scene3D, t: f32, frame: f32) {
+    let w = now(t); let q0 = mounted(take(w.n, w.u, w.k), w.cam, w.x); let shutter = frame*std.f32.min(w.rate, 1.7)*q0.fast; let q1 = mounted(take(w.n, w.u + shutter, (w.u + shutter)/w.long), w.cam, w.x + (if w.x < 0.98 { 0.012f32 } else { 0.0f32 }))
+    let free = r.set.free > 0.5
+    let c0 = if free { free_camera(r.set) } else { lens(q0, t) }; let c1 = if free { c0 } else { lens(q1, t + shutter) }
+    let act = std.f32.max(q1.t - q0.t, 0.00001); let wake = if act < shutter*0.5 { act } else { shutter }
+    let at = q0.a.at(q0.t); let tunnel = at > TUN_A + 6.0 && at < TUN_B - 4.0
+    // One strike of lightning as the second drop lands, one far off over the bend, one on the finish.
+    let bolt = 0.0f32
+    for f in [112.0f32, 82.5f32, 138.0f32] { let g = t - f*BEAT; if g >= -0.01 { let first = std.f32.exp(-9.0*std.f32.max(g, 0.0)); bolt += first + (if g > 0.21 { 0.45*std.f32.exp(-6.0*(g - 0.21)) } else { 0.0 }) } }
+    let night = v(0.0165, 0.0160, 0.0190).mul(if tunnel { 0.2 } else { 1.0 }).add(v(0.20, 0.24, 0.34).mul(if tunnel { 0.0 } else { bolt }))
+    let roof = v(0.0045, 0.0085, 0.0180).mul(if tunnel { 0.2 } else { 1.0 }).add(v(0.14, 0.18, 0.30).mul(if tunnel { 0.0 } else { bolt }))
+    s.begin_shutter(c0, c1, bloodshot.Trace3D { spp: 64u32, bounces: 5u32, sample_key: .Some((t*24.0 + 0.5).to_u64()), denoise_passes: 3u32, coverage_filter: 0.5, environment: night, zenith: roof, exposure: 1.15*r.set.exposure, firefly_limit: 4.0, filter_glossy: 0.6
+        fog: bloodshot.Fog { density: if tunnel { 0.0035 } else { 0.013 }, height_falloff: 0.16, color: if tunnel { v(0.10, 0.052, 0.022) } else { v(0.016, 0.022, 0.036) }, max_opacity: 0.93 } })
+    // Lamps strike on the drop, with two stutters.
+    let strike = if w.n == 48 { if w.u < 0.42 { 0.0f32 } else if w.u < 0.50 { 0.7 } else if w.u < 0.66 { 0.05 } else if w.u < 0.72 { 0.8 } else if w.u < 0.80 { 0.15 } else { 1.0 } } else if w.n == 13 { if w.u < 0.09 { 0.75f32 } else if w.u < 0.17 { 0.12 } else { 1.0 } } else { 1.0f32 }
+    let hot = if w.n >= 46 { ramp(0.2, 1.6, q0.t)*(1.0 - 0.55*ramp(3.0, 7.5, q0.t)) } else if w.n == 21 || w.n == 22 || w.n == 41 { 0.10f32 } else { 0.0f32 }
+    let a0 = pose(q0.a, q0.t); let a1 = pose(q1.a, q0.t + wake); let b0 = pose(q0.b, q0.t); let b1 = pose(q1.b, q0.t + wake)
+    let look = Look { tone: 1.0, lamp: strike, hot, wet: true, inside: q0.inside == 1, a0: whole(), a1: whole() }
+    draw_car(r.car, r.eng, mut s, a0, a1, look); draw_car(r.car, r.eng, mut s, b0, b1, Look { tone: 2.0, inside: q0.inside == 2, ..look })
+    if q0.inside == 1 { draw_cockpit(r.car, mut s, a0, a1, w.u, 0.70 + 0.28*std.f32.abs(std.f32.sin(w.u*2.6))) }
+    if q0.inside == 2 { draw_cockpit(r.car, mut s, b0, b1, w.u, 0.92 + 0.05*std.f32.sin(w.u*30.0)) }
+    draw_street(r.world, r.car.card, mut s, at, q0.start)
+    draw_wake(r.world, mut s, q0.a, q0.t, wake, tunnel, 0); draw_wake(r.world, mut s, q0.b, q0.t, wake, tunnel, 101)
+    if w.n == 13 { draw_flame(r.world, mut s, a0, a1, w.u - 0.45, 900); draw_flame(r.world, mut s, b0, b1, w.u - 0.95, 910) }
+    if w.n == 27 { draw_flame(r.world, mut s, a0, a1, w.u - 0.42, 920); draw_flame(r.world, mut s, b0, b1, w.u - 1.25, 930); draw_flame(r.world, mut s, a0, a1, w.u - 1.25, 925) }
+    if w.n == 36 { draw_flame(r.world, mut s, a0, a1, w.u - 0.08, 940) }
+    if w.n == 24 { draw_flame(r.world, mut s, a0, a1, w.u - 0.83, 950) }
+    // Rain, in tiles laid along the road under the lens.
+    let e = c0.eye; let slow = w.n == 32; let water = bloodshot.Material3D { albedo: v(0.75, 0.80, 0.88), roughness: 0.12, diffuse_transmission: 0.55, emission: v(0.14, 0.17, 0.21) }
+    if !tunnel {
+        let fall = 8.6f32; let clock = if slow { q0.t } else { t }; let y = clock*fall - std.f32.floor(clock*fall/6.0)*6.0; let bx = std.f32.floor(e.x/12.0)*12.0; let bz = std.f32.floor(e.z/12.0)*12.0
+        for i in 0..3u64 { for j in 0..2u64 { for m in 0..3u64 {
+            let p = v(bx - 12.0 + 12.0*i.to_f32(), 6.0*j.to_f32() - y, bz - 6.0 + 12.0*m.to_f32()); let local = course(std.f32.clamp(at, 0.0, 1600.0)); let rel = p.sub(local.origin).dot(local.x) + at
+            if rel > TUN_A - 14.0 && rel < TUN_B + 1.0 { continue }
+            let glassy = bloodshot.Material3D { albedo: v(0.80, 0.86, 0.95), roughness: 0.05, clearcoat: 1.0, coat_roughness: 0.01, diffuse_transmission: 0.6, emission: v(0.10, 0.12, 0.15) }
+            s.moving_instance(if slow { r.world.drops } else { r.world.rain }, bloodshot.Transform3D.at(p), bloodshot.Transform3D.at(p.add(v(0.0, -fall*wake, 0.0))), if slow { glassy } else { water })
+        } } }
+    }
+    let key = r.set.key; let card = r.car.card
+    for n in 0..2u64 {
+        let p = if n == 0 { a0 } else { b0 }; let share = if n == 0 { 1.0f32 } else { 0.72f32 }
+        if !tunnel {
+            s.aimed_silk(card, bloodshot.AimedSilk { position: p.path.point(v(0.2, 5.2, -0.8)), target: p.path.point(v(0.0, 0.5, 0.0)), up: p.path.x, width: 1.3, height: 7.0, flux: v(95.0, 118.0, 160.0).mul(key*share) })
+            if n == 0 { s.aimed_silk(card, bloodshot.AimedSilk { position: p.path.point(v(-1.2, 1.7, 6.4)), target: p.path.point(v(0.0, 0.6, 0.0)), width: 8.0, height: 0.6, flux: v(52.0, 66.0, 96.0).mul(key) }) } else { s.aimed_silk(card, bloodshot.AimedSilk { position: p.path.point(v(1.2, 1.7, -6.0)), target: p.path.point(v(0.0, 0.6, 0.0)), width: 8.0, height: 0.6, flux: v(60.0, 40.0, 26.0).mul(key) }) }
+        }
+        s.area_light_onesided(card, p.body.point(v(-2.62, 0.72, 0.0)), p.root.point(v(-5.6, 0.0, 0.0)), p.root.y, 1.40, 0.22, v(34.0, 0.8, 0.45).mul(strike*(1.0 + hot)))
+        for i in 0..2u64 { let f = if i == 0 { 1.0f32 } else { -1.0f32 }; s.spot(card, bloodshot.Spot3D { center: p.body.point(v(2.14, 0.60, 0.66*f)), aim: p.root.point(v(14.0, 0.0, 1.1*f)), width: 0.07, height: 0.04, inner_deg: 8.0, outer_deg: 25.0, radiance: v(9000.0, 9900.0, 11500.0).mul(strike*0.5*(if n == 0 { 1.0f32 } else { 0.8f32 })) }) }
+    }
+    if slow { let c = a0.path; s.aimed_silk(card, bloodshot.AimedSilk { position: c.point(v(-7.5, 3.4, -5.0)), target: c.point(v(-1.0, 0.6, 0.0)), width: 4.5, height: 1.2, flux: v(330.0, 390.0, 520.0).mul(key) }); s.aimed_silk(card, bloodshot.AimedSilk { position: c.point(v(6.5, 2.2, -6.5)), target: c.point(v(0.5, 0.6, -1.0)), width: 3.0, height: 0.8, flux: v(210.0, 120.0, 56.0).mul(key) }) }
+    if q0.inside > 0 { let p = if q0.inside == 1 { a0 } else { b0 }; s.aimed_silk(card, bloodshot.AimedSilk { position: p.body.point(v(-0.05, 1.12, -0.25)), target: p.body.point(v(0.7, 0.75, 0.2)), width: 0.5, height: 0.2, flux: v(2.6, 2.9, 3.5).mul(key) }) }
+}
+
+impl bloodshot.Painter for Rig {
+    fn draw(r: Rig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v0: ui.View<bloodshot.PreviewMsg>) {
+        v0.stack("night", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v =>
+            let t = bloodshot.secs(sample.t_ns)
+            if t/BEAT + 0.02 < 62.0 { studio(r, mut stage.scene3d, t, stage.shutter_s) } else { race(r, mut stage.scene3d, t, stage.shutter_s) }
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { log_contrast: 1.07, bloom_threshold: 1.5, bloom_intensity: 0.055, bloom_radius_px: 20.0, vignette: 0.16 })
+        }
+    }
+}
+
+fn film(set: Dial) -> bloodshot.Scene<Rig> fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let car = build_car(mut g)?; let eng = build_engine(mut g); let world = build_world(mut g)?
+    let rig = Rig { set, car, eng, world }
+    let seq = bloodshot.Seq.new(); let m = cuts(); let marked: Vec<u64> = []
+    for i in 1..(CUTS - 1) { marked.push((m[i].at*BEAT*1000.0 + 0.5).to_u64()) }
+    let joins: Vec<u64> = []; for q in marked { joins.push(bloodshot.ms(q)) }
+    let end = bloodshot.ms((END_BEAT*BEAT*1000.0 + 0.5).to_u64()); seq.seek(end)
+    bloodshot.Scene<Rig> { title: "Red Line", duration_ns: end, rig: move rig, geometry: move g, spec: bloodshot.CanvasSpec { fps: bloodshot.Fps(24u32), ..bloodshot.CanvasSpec.hd1080p60() }, tl: seq.compile_timeline()?, audio: [], cuts: move joins }
+}
+fn bind_dials(mut p: bloodshot.FilmParams) -> Result<Dial, bloodshot.Error> { try { .Ok(dials(mut p)?) } catch { e => .Err(e) } }
+fn retune(mut r: Rig, move s: Dial) { r.set = s }
+fn build_film(s: Dial) -> Result<bloodshot.Scene<Rig>, bloodshot.Error> { try { .Ok(film(s)?) } catch { e => .Err(e) } }
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } { bloodshot.run_tunable_cli(std.os.args(), bind_dials, build_film, retune) }
+}

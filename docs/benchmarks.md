@@ -2,6 +2,52 @@
 
 One Windows x64 laptop, NVIDIA GeForce RTX 5070 Laptop GPU on Vulkan (driver 621.24). These are engineering measurements, not cross-machine guarantees. The stills used the immutable CPU tracer as reference. No matched Blender, macOS or Linux run is reported.
 
+## Original against this version
+
+2026-12-31, RTX 5070 Laptop GPU, 1920x1080, 24 rays per pixel, no denoiser, nothing else rendering. On the card both go through wgpu and Vulkan. Two films from this repository, pictures in a row, two rounds where not marked. Time is measured between finished picture files, so scene loading and the first picture (it builds shaders) are left out.
+
+| Film | Original dec5773 | This version, software walk | This version, ray cores | Original / ray cores |
+|---|---:|---:|---:|---:|
+| `race`, frames 851 to 853 | 23.9 s | 16.2 s | 3.3 s | 7.2 times |
+| `duel`, frames 301 to 303 (processor: 301 and 302) | 123.9 s (processor) | 23.9 s | 2.6 s | 47 times, processor against card |
+
+All times of both rounds, in seconds:
+
+- `race`, original: 23.36, 24.18, 23.67, 23.80, 23.85, 24.28
+- `race`, software walk (one round): 15.58, 16.89, 16.05
+- `race`, ray cores: 3.24, 3.14, 3.23, 3.22, 3.29, 3.81
+- `race`, ray cores and denoiser (one round): 2.82, 2.82, 2.81
+- `duel`, original on the processor (one round): 117.53, 130.23
+- `duel`, software walk (one round): 28.20, 22.97, 20.43
+- `duel`, ray cores: 2.73, 2.62, 2.51, 2.87, 2.54, 2.48
+
+![Same frame, three ways](images/original-vs-this.jpg)
+
+- The original and this version draw the same picture with different noise: PSNR 34.8 dB on `race` frame 851. One reflection on the door has a cleaner edge here.
+- The original stops on the sword film when it is forced to use the card (`Environment3D.linear_filter is unsupported on wgpu`). In its normal automatic mode it uses the processor instead, a Core i9-14900HX with 32 threads. That is the time shown.
+- With the denoiser on, a `race` picture took 2.8 s.
+- The original does not have three calls the films use. For its test the films were changed to the original's nearest calls (`run_parametric_cli`, `add`, `shutter_mesh`). Models, light, camera and rays are the same.
+- **What this does not show:** other cards, other scenes, or the original on a Mac, where it has its own ray tracing through Metal. A scene with little geometry gains less. An earlier state of this port, before the ray cores, was about 5 % *slower* than the original on a car scene.
+
+## Matched picture pairs from the first release
+
+| CPU reference | Windows GPU (Vulkan / wgpu) |
+|:---:|:---:|
+| ![CPU frame: tinted ellipsoids and an alpha-cutout card](images/spheres-cpu.png) | ![GPU frame: the same analytic scene](images/spheres-wgpu.png) |
+| ![CPU frame: procedural fog over a planar surface](images/fog-cpu.png) | ![GPU frame: the same density variation and lighting](images/fog-wgpu.png) |
+
+In the first pair two RGB channel values differ by one level out of 255, in the second just one. Both [scene files](../fixtures/) are included.
+
+![Matched native renders: previous and optimized topology loader](images/topology-native-comparison.png)
+
+The PNG pairs in these three scenes are byte-identical. The loader behind this test is not part of the public engine. Credits: Hyperreal 3D by Final Phase; idea after a hand transition film by ryles.aep. Photo textures: [Poly Haven](https://polyhaven.com) (CC0).
+
+![Synthetic motion comparison: left the affine path pinches the blur, right the rigid path keeps the curve](images/rigid-motion-rtx.png)
+
+`Rig.expose_with_motion(..., ShutterMotion.RigidTrs)` on the right, the default on the left.
+
+![CPU and warm GPU timings for hand, eye and stars](brand/benchmark-chart.svg)
+
 ## Same-frame results (1600 × 900, 48 samples per pixel)
 
 | Input | CPU wall | Warm wgpu wall | Speed ratio | Mean absolute channel error (0–255) | PSNR |

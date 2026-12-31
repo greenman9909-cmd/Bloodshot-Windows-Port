@@ -1,0 +1,116 @@
+/// `Material3D.holdout` on the wgpu tracer: each scene renders once in a child process on the
+/// CPU tracer and once on the card, with the same sample streams, and the two linear images are
+/// compared. The first scene is one flat matte in clear air; the second crosses a cut-out matte
+/// with mist, analytic fog, mapped print ink, a shadow receiver, reuse and the denoise split.
+/// Hosts without a hardware adapter skip the comparison.
+namespace bloodshot
+
+priv const HOLDOUT_W: u32 = 96u32
+priv const HOLDOUT_H: u32 = 64u32
+
+priv fn holdout_scene(kind: str) -> (Geometry3D, Scene3D) fails { Error } {
+    let g = Geometry3D {}
+    let panel = g.add(Mesh3D.panel())
+    let ball = g.add(Mesh3D.sphere(0.5, 4))
+    let s = Scene3D {}
+    let cam = Camera3D { eye: v3(0.0, 0.6, 5.0), target: v3(0.0, 0.0, 0.0), focus_distance: 5.0, fov_y_deg: 40.0 }
+    if kind == "plain" {
+        s.begin(cam, Trace3D {
+            sample_key: .Some(31u64), spp: 64u32, bounces: 3u32, denoise_passes: 0u32,
+            firefly_limit: 0.0, environment: v3(0.4, 0.5, 0.7),
+        })
+        s.instance(panel, Transform3D.at(v3(-0.8, 0.0, 0.5)), Material3D { holdout: true, emission: v3(9.0, 0.0, 0.0) })
+    } else {
+        let texels: Vec<u8> = []
+        for i in 0..64u64 {
+            let on = (i / 8 + i % 8) % 2 == 0
+            texels.push(if on { 255u8 } else { 0u8 })
+            texels.push(150u8)
+            texels.push(208u8)
+            texels.push(255u8)
+        }
+        let checks = g.image(8u32, 8u32, texels)?
+        s.begin(cam, Trace3D {
+            sample_key: .Some(31u64), spp: 64u32, bounces: 3u32, denoise_passes: 2u32, candidates: 8u32,
+            neighbours: 2u32, environment: v3(0.4, 0.5, 0.7),
+            fog: Fog { density: 0.05, color: v3(0.3, 0.35, 0.4) },
+        })
+        s.instance(panel, Transform3D.at(v3(-0.8, 0.0, 0.5)).scaled(1.4, 1.4, 1.0), Material3D {
+            holdout: true, alpha_map: checks, alpha_cutoff: 0.5, emission: v3(9.0, 0.0, 0.0),
+        })
+        s.instance(panel, Transform3D.at(v3(0.9, 0.8, -0.4)), Material3D {
+            holdout: true, print_color: v3(0.8, 0.6, 0.4), print_mix: 0.6, albedo_map: checks,
+        })
+        s.mist(panel, Transform3D.at(v3(-0.6, 0.0, 1.6)), Mist3D {
+            extinction: v3(0.5, 0.5, 0.5), source: v3(0.6, 0.3, 0.1),
+        })
+    }
+    s.instance(ball, Transform3D.at(v3(0.7, 0.0, 0.6)), Material3D { albedo: v3(0.8, 0.8, 0.8), roughness: 0.15, metallic: 1.0 })
+    s.instance(panel, Transform3D.at(v3(0.0, 0.0, -1.5)).scaled(8.0, 6.0, 1.0), Material3D { albedo: v3(0.6, 0.5, 0.4), roughness: 0.8 })
+    s.softbox(panel, v3(-1.0, 3.0, 3.0), v3(1.5, 0.0, 0.0), v3(0.0, 0.0, 1.5), v3(14.0, 13.0, 12.0))
+    (move g, move s)
+}
+
+priv fn holdout_child(kind: str, mode: str, path: str) -> Option<str>
+    needs { std.sys.Env, std.sys.Process, std.sys.Fs } fails { Error, std.sys.IoError } {
+    let out = reexec_self_with_env(
+        ["BLOODSHOT_AOV_DIR", "BLOODSHOT_AOV", "BLOODSHOT_SPP", "BLOODSHOT_BOUNCES", "BLOODSHOT_ADAPTIVE_ERROR"],
+        [("BLOODSHOT_TRACE", mode.clone()), ("BLOODSHOT_GPU_INFO", "1"), ("BLOODSHOT_HOLDOUT_ROLE", kind.clone()), ("BLOODSHOT_HOLDOUT_OUT", path.clone())],
+    )?
+    if out.status is std.sys.Exit.Code { code: 0u8 } { return .Some(out.stderr) }
+    if mode == "auto" { return .None }
+    fail err(ErrorKind.Host, "holdout $kind on $mode failed: ${out.stdout} ${out.stderr}")
+}
+
+test "bloodshot.gpu: a primary holdout matches between the CPU tracer and the card" {
+    if std.os.target_os() == 1u8 { return }
+    provide { Host, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let role = std.sys.Env.var("BLOODSHOT_HOLDOUT_ROLE") ?? ""
+        if role.len() > 0 {
+            let (g, s) = holdout_scene(role)?
+            let px = trace_size(g, s, HOLDOUT_W, HOLDOUT_H)?
+            light_group_write_f32s(std.sys.Env.var("BLOODSHOT_HOLDOUT_OUT") ?? "", px.view_of())?
+            return
+        }
+        let kinds: [str; 2] = ["plain", "full"]
+        for kind in kinds {
+            let cpu_path = "target/holdout_${kind}_cpu.bin"
+            let gpu_path = "target/holdout_${kind}_gpu.bin"
+            defer {
+                std.sys.Fs.remove(cpu_path) ?? ()
+                std.sys.Fs.remove(gpu_path) ?? ()
+            }
+            let .Some(log) = holdout_child(kind, "auto", gpu_path)? else {
+                fail err(ErrorKind.Host, "holdout $kind failed on the automatic tracer")
+            }
+            assert !log.contains("unsupported on wgpu")
+            if log.contains("trace: CPU (") {
+                std.sys.Stdio.eprintln("holdout $kind: no hardware adapter, comparison skipped")
+                continue
+            }
+            assert log.contains("trace: wgpu ")
+            let _ = holdout_child(kind, "cpu", cpu_path)?
+            let cpu = light_group_read_f32s(cpu_path)?
+            let gpu = light_group_read_f32s(gpu_path)?
+            assert cpu.len() == gpu.len() && cpu.len() == HOLDOUT_W.to_u64() * HOLDOUT_H.to_u64() * 4
+            let sum = 0.0f64
+            let base = 0.0f64
+            let worst = 0.0f32
+            let black = 0u64
+            for i in 0..cpu.len() {
+                if i % 4 == 3 { continue }
+                let d = (cpu[i] - gpu[i]).abs()
+                sum += d.to_f64()
+                base += cpu[i].to_f64()
+                if d > worst { worst = d }
+                if i % 4 == 0 && gpu[i] == 0.0 && gpu[i + 1] == 0.0 && gpu[i + 2] == 0.0 { black += 1 }
+            }
+            let rel = sum / base
+            std.sys.Stdio.eprintln("holdout $kind: mean difference ${rel * 100.0} %, largest $worst, black pixels $black")
+            // Mean absolute difference under 0.5 % of the mean brightness.
+            assert rel < 0.005
+            // With no plate the solid matte is exactly black, though its emission is 9.
+            if kind == "plain" { assert black > 200 }
+        }
+    }
+}

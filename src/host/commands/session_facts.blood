@@ -1,0 +1,232 @@
+/// What a picture contains, in numbers and names, for callers that can't look at it.
+/// `render` replies carry `picture`; `pick` names one point and `objects` lists the frame.
+namespace bloodshot
+
+/// Every command one `--session` accepts, returned by `help` and by an unknown `cmd`.
+priv const SESSION_COMMANDS: [str; 8] = [
+    "help"
+    "params"
+    "set name value | set values {NAME: VALUE}"
+    "undo"
+    "render out [at] [rect [x,y,w,h] | object N or \"name\"] [pad] [spp]"
+    "pick x y [at] [lights true]"
+    "objects [at]"
+    "quit"
+]
+
+/// Exposure, clipping and grain measured on the finished 8-bit frame.
+@derive(Copy, std.Json)
+priv struct PictureFacts {
+    /// Mean luma, 0 to 255.
+    mean: f64
+    /// Share of pixels at luma 2 or less, and with any channel at 254 or more.
+    black_pct: f64
+    white_pct: f64
+    /// 5th and 95th percentile luma.
+    dark: u32
+    bright: u32
+    /// Grain in flat areas, in 8-bit steps. Texture raises it a little; compare like with like.
+    noise: f64
+}
+
+priv fn luma_at(px: [u8], w: u64, x: u64, y: u64) -> i64 {
+    let i = (y * w + x) * 4
+    (px[i].to_i64() * 19 + px[i + 1].to_i64() * 183 + px[i + 2].to_i64() * 54) / 256
+}
+
+priv fn round2(x: f64) -> f64 { std.f64.floor(x * 100.0 + 0.5) / 100.0 }
+
+/// `rect` limits the measurement to the part that was traced.
+priv fn picture_facts(px: [u8], fw: u32, fh: u32, rect: SessionRect) -> PictureFacts {
+    let w = fw.to_u64()
+    let hist = Vec.filled<u64>(256, 0u64)
+    let sum = 0i64
+    let white = 0u64
+    let x0 = rect.x.to_u64(); let y0 = rect.y.to_u64()
+    let x1 = x0 + rect.w.to_u64(); let y1 = y0 + rect.h.to_u64()
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let l = luma_at(px, w, x, y)
+            sum += l
+            hist[l.to_u64()] += 1
+            let i = (y * w + x) * 4
+            if px[i] >= 254u8 || px[i + 1] >= 254u8 || px[i + 2] >= 254u8 { white += 1 }
+        }
+    }
+    let n = std.num.max<u64>(1, session_rect_area(rect))
+    let nf = n.to_f64()
+    let seen = 0u64
+    let dark = 255u32
+    let bright = 255u32
+    for l in 0..256u64 {
+        let before = seen
+        seen += hist[l]
+        if before * 20 < n && seen * 20 >= n { dark = l.to_u32() }
+        if before * 20 < n * 19 && seen * 20 >= n * 19 { bright = l.to_u32() }
+    }
+    PictureFacts {
+        mean: round2(sum.to_f64() / nf)
+        black_pct: round2(100.0 * (hist[0] + hist[1] + hist[2]).to_f64() / nf)
+        white_pct: round2(100.0 * white.to_f64() / nf)
+        dark, bright
+        noise: round2(flat_noise(px, w, x0, y0, x1, y1))
+    }
+}
+
+/// Immerkaer's Laplacian estimate on 16 px blocks, read at the quietest quarter so that
+/// edges and texture don't count as grain. Near-black blocks hold no visible grain and are skipped.
+priv fn flat_noise(px: [u8], w: u64, x0: u64, y0: u64, x1: u64, y1: u64) -> f64 {
+    let bins = Vec.filled<u64>(512, 0u64)
+    let blocks = 0u64
+    let by = y0 + 1
+    while by + 15 <= y1 {
+        let bx = x0 + 1
+        while bx + 15 <= x1 {
+            let total = 0i64
+            let level = 0i64
+            for y in by..(by + 14) {
+                for x in bx..(bx + 14) {
+                    let c = luma_at(px, w, x, y)
+                    let side = luma_at(px, w, x - 1, y) + luma_at(px, w, x + 1, y) + luma_at(px, w, x, y - 1) + luma_at(px, w, x, y + 1)
+                    let diag = luma_at(px, w, x - 1, y - 1) + luma_at(px, w, x + 1, y - 1) + luma_at(px, w, x - 1, y + 1) + luma_at(px, w, x + 1, y + 1)
+                    let e = 4 * c - 2 * side + diag
+                    total += if e < 0 { -e } else { e }
+                    level += c
+                }
+            }
+            if level >= 196 * 8 {
+                // sqrt(pi / 2) / 6 per pixel, stored in sixteenths of a step.
+                let sigma = total.to_f64() * 0.2088856 / 196.0
+                bins[std.num.min<u64>(511, (sigma * 16.0).to_u64())] += 1
+                blocks += 1
+            }
+            bx += 16
+        }
+        by += 16
+    }
+    if blocks == 0 { return 0.0 }
+    let seen = 0u64
+    for i in 0..512u64 {
+        seen += bins[i]
+        if seen * 4 >= blocks { return i.to_f64() / 16.0 }
+    }
+    32.0
+}
+
+priv fn session_u32_field(keys: [str], values: [std.json.Value], name: str) -> u32 fails { Error } {
+    let .Some(i) = json_object_lookup(keys, name) else { fail err(ErrorKind.Cli, "missing number field '$name'") }
+    let n = json_as_u64(values[i], name)?
+    if n > 65535 { fail err(ErrorKind.Cli, "field '$name' must be at most 65535") }
+    n.to_u32()
+}
+
+priv fn session_flag(keys: [str], values: [std.json.Value], name: str) -> bool fails { Error } {
+    let .Some(i) = json_object_lookup(keys, name) else { return false }
+    let std.json.Value.Bool { value } = values[i] else { fail err(ErrorKind.Cli, "field '$name' must be true or false") }
+    value
+}
+
+priv fn session_at(keys: [str], values: [std.json.Value], fps: Fps, now_ns: u64) -> u64 fails { Error } {
+    let .Some(i) = json_object_lookup(keys, "at") else { return now_ns }
+    let std.json.Value.Str { value } = values[i] else {
+        fail err(ErrorKind.Cli, "field 'at' must be a timestamp string (e.g. \"f0\" or \"1.5s\")")
+    }
+    parse_time_ns(value, fps)?
+}
+
+@derive(std.Json)
+priv struct SessionPick {
+    ok: bool, frame: u64, x: u32, y: u32, hit: bool, name: str, draw: u64, mesh: u32
+    pos: Vec<f32>, distance: f32, albedo: Vec<f32>, roughness: f32, metallic: f32
+    /// The object's world-space box.
+    low: Vec<f32>, high: Vec<f32>
+}
+
+@derive(std.Json)
+priv struct SessionObject {
+    name: str
+    /// First draw with this name, for `render object`, and how many share the name.
+    draw: u64
+    count: u64
+    /// Screen box in pixels, and its share of the frame. Hidden objects are listed too.
+    rect: Vec<u32>
+    area_pct: f64
+}
+
+priv fn rect_join(a: SessionRect, b: SessionRect) -> SessionRect {
+    let x = std.num.min<u32>(a.x, b.x); let y = std.num.min<u32>(a.y, b.y)
+    SessionRect { x, y, w: std.num.max<u32>(a.x + a.w, b.x + b.w) - x, h: std.num.max<u32>(a.y + a.h, b.y + b.h) - y }
+}
+
+/// Everything whose box reaches the frame, largest first, one row per name.
+priv fn session_objects(g: Geometry3D, p: [f32], snap: SessionSnapshot, fw: u32, fh: u32) -> Vec<SessionObject> {
+    let rows: Vec<SessionObject> = []
+    let boxes: Vec<SessionRect> = []
+    for di in 0..snap.bounds.len() {
+        let seen: SessionRect = match snap.bounds[di] {
+            .Visible { rect } => rect
+            .CrossesNear => SessionRect { x: 0u32, y: 0u32, w: fw, h: fh }
+            _ => continue
+        }
+        let mesh_f = p[CAM_WORDS + di * INST_WORDS + INST_MESH]
+        if !(mesh_f >= 0.0) { continue }
+        let name = g.name_of(std.f32.floor(mesh_f + 0.5).to_u32())
+        let at = rows.len()
+        for i in 0..rows.len() { if rows[i].name == name { at = i } }
+        if at == rows.len() {
+            rows.push(SessionObject { name, draw: di, count: 1, rect: [], area_pct: 0.0 })
+            boxes.push(seen)
+        } else {
+            rows[at].count += 1
+            boxes[at] = rect_join(boxes[at], seen)
+        }
+    }
+    let total = fw.to_f64() * fh.to_f64()
+    let order: Vec<SessionObject> = []
+    let used = Vec.filled<bool>(rows.len(), false)
+    for _i in 0..rows.len() {
+        let best: Option<u64> = .None
+        for k in 0..rows.len() {
+            if used[k] { continue }
+            if best is .Some(b) && session_rect_area(boxes[k]) <= session_rect_area(boxes[b]) { continue }
+            best = .Some(k)
+        }
+        let .Some(b) = best else { break }
+        used[b] = true
+        let r = boxes[b]
+        order.push(SessionObject {
+            name: rows[b].name.clone(), draw: rows[b].draw, count: rows[b].count
+            rect: [r.x, r.y, r.w, r.h], area_pct: round2(100.0 * session_rect_area(r).to_f64() / total)
+        })
+    }
+    order
+}
+
+/// Every draw of the mesh called `name`.
+priv fn session_named_draws(g: Geometry3D, p: [f32], snap: SessionSnapshot, name: str) -> Vec<u64> fails { Error } {
+    let out: Vec<u64> = []
+    for di in 0..snap.bounds.len() {
+        let mesh_f = p[CAM_WORDS + di * INST_WORDS + INST_MESH]
+        if mesh_f >= 0.0 && g.name_of(std.f32.floor(mesh_f + 0.5).to_u32()) == name { out.push(di) }
+    }
+    if out.is_empty() { fail err(ErrorKind.Cli, "no object is called ${std.json.encode(name)} in this frame; 'objects' lists the names") }
+    out
+}
+
+/// One box around all `draws`. Draws that are out of sight do not widen it.
+priv fn session_draws_rect(
+    prev: SessionSnapshot, cur: SessionSnapshot, draws: [u64], pad: u32, fw: u32, fh: u32,
+) -> Result<SessionRect, str> {
+    let all: Option<SessionRect> = .None
+    let hidden = "object_not_found"
+    for di in draws {
+        match resolve_object_rect(prev, cur, di, pad, fw, fh) {
+            .Ok(r) => { all = .Some(if all is .Some(a) { rect_join(a, r) } else { r }) }
+            .Err(why) => {
+                if why != "object_offscreen" { return .Err(why) }
+                hidden = why
+            }
+        }
+    }
+    match all { .Some(r) => .Ok(r), .None => .Err(hidden) }
+}

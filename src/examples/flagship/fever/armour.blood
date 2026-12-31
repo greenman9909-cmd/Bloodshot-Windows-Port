@@ -1,0 +1,137 @@
+/// Lamellar armour, built the way it is worn: rows of small scales, each row laced to the next with silk cord, over quilted cloth.
+namespace bloodshot.fever
+
+const TAU: f32 = 6.2831853
+/// A skin through a grid of points, `nu` across and `nv` up, smooth normals, facing out for `s` > 0.
+fn sheet(mut m: bloodshot.Mesh3D, p: [bloodshot.V3], nu: u64, nv: u64, s: f32) {
+    let base = m.positions.len().to_u32()
+    for j in 0..nv { for i in 0..nu { let i0 = if i == 0 { i } else { i - 1 }; let i1 = if i + 1 == nu { i } else { i + 1 }; let j0 = if j == 0 { j } else { j - 1 }; let j1 = if j + 1 == nv { j } else { j + 1 }; let q = p[j*nu + i]
+        let n = p[j1*nu + i].sub(p[j0*nu + i]).cross(p[j*nu + i1].sub(p[j*nu + i0])); let l = n.length(); m.positions.push(q); m.normals.push(if l > 1.0e-12 { n.mul(s/l) } else { v(0.0, 1.0, 0.0) }); m.uvs.push(uv(q.z*1.9 + q.x*0.8, q.y*1.9 + q.x*0.7)) } }
+    let w = nu.to_u32(); for j in 0..(nv - 1) { for i in 0..(nu - 1) { let k = base + (j*nu + i).to_u32(); for q in (if s > 0.0 { [k, k + w, k + 1u32, k + 1u32, k + w, k + w + 1u32] } else { [k, k + 1u32, k + w, k + 1u32, k + w + 1u32, k + w] }) { m.indices.push(q) } } }
+}
+/// One iron row: a rolled lower lip and a face of small upright scales.
+fn lame(mut m: bloodshot.Mesh3D, f: Form, a0: f32, a1: f32, y0: f32, y1: f32, l0: f32, l1: f32, scales: u64) {
+    let p: Vec<bloodshot.V3> = []; let per = 5u64; let nu = if scales == 0 { 19u64 } else { scales*per + 1 }; let ys = [0.05f32, 0.0f32, 0.02f32, 0.07f32, 0.5f32, 0.93f32, 1.0f32, 0.98f32]; let ls = [-0.0045f32, -0.0010f32, 0.0014f32, 0.0f32, 0.0f32, 0.0f32, -0.0012f32, -0.0050f32]
+    for j in 0..8u64 { for i in 0..nu { let u = i.to_f32()/(nu - 1).to_f32(); let e = std.f32.min(u, 1.0 - u); let end = if e < 0.0001 { -0.0035f32 } else { 0.0f32 }; let g = if scales > 0 && i % per == 0 && j > 2 { -0.0022f32 } else { 0.0f32 }; p.push(skin_at(f, mix(a0, a1, u), mix(y0, y1, ys[j]), mix(l0, l1, ys[j]) + ls[j] + g + end)) } }
+    sheet(mut m, p, nu, 8, f.s)
+}
+/// `rows` laced rows from y1 down to y0. Dense lacing hides the iron but for the lip; open lacing shows it between crossed pairs.
+fn laced(mut iron: bloodshot.Mesh3D, mut silk: bloodshot.Mesh3D, f: Form, a0: f32, a1: f32, y0: f32, y1: f32, rows: u64, lift: f32, flare: f32, dense: bool) {
+    let h = (y1 - y0)/rows.to_f32(); let mid = 0.5*(y0 + y1); let wide = skin_at(f, a0, mid, 0.0).distance(skin_at(f, mix(a0, a1, 0.25), mid, 0.0)) + skin_at(f, mix(a0, a1, 0.25), mid, 0.0).distance(skin_at(f, mix(a0, a1, 0.5), mid, 0.0)) + skin_at(f, mix(a0, a1, 0.5), mid, 0.0).distance(skin_at(f, mix(a0, a1, 0.75), mid, 0.0)) + skin_at(f, mix(a0, a1, 0.75), mid, 0.0).distance(skin_at(f, a1, mid, 0.0))
+    for r in 0..rows { let k = r.to_f32(); let yt = y1 - k*h; let yb = yt - h*1.10; let lt = lift + flare*k; let lb = lt + 0.006 + flare; lame(mut iron, f, a0, a1, yb, yt, lb, lt, (wide/0.024).to_u64())
+        let gap = if dense { 0.0088f32 } else { 0.040f32 }; let n = (wide/gap).to_u64()
+        for i in 0..n { let u = (i.to_f32() + 0.5)/n.to_f32(); let a = mix(a0, a1, u); let top = yt - 0.004; let low = yb + 0.016
+            if dense { let q = mix(top, low, 0.5); let x = skin_at(f, a, top, lt + 0.0012); let y = skin_at(f, a, q, mix(lt, lb, 0.5) + 0.0040); let z = skin_at(f, a, low, lb + 0.0014); silk.push_tube(x, y, bloodshot.TubeOptions { r0: 0.0030, r1: 0.0041, segments: 7 }); silk.push_tube(y, z, bloodshot.TubeOptions { r0: 0.0041, r1: 0.0030, segments: 7 }) }
+            else { let da = 0.0050/wide*(a1 - a0); let cross = mix(top, low, 0.55); for q in 0..2u64 { let g = if q == 0 { da } else { -da }; silk.push_tube(skin_at(f, a + g, top, lt + 0.0022), skin_at(f, a + g, cross, mix(lt, lb, 0.55) + 0.0032), rod(0.0030, 7)); silk.push_tube(skin_at(f, a + g*1.1, cross, mix(lt, lb, 0.55) + 0.0036), skin_at(f, a - g*1.1, low, lb + 0.0036), rod(0.0029, 7)) } } }
+        // The braid along the lip.
+        let nb = (wide/0.012).to_u64(); if r + 1 == rows { for i in 0..nb { let u = i.to_f32()/nb.to_f32(); let w = (i.to_f32() + 1.25)/nb.to_f32(); silk.push_tube(skin_at(f, mix(a0, a1, u), yb + 0.0035, lb + 0.0022), skin_at(f, mix(a0, a1, std.f32.min(1.0, w)), yb + 0.0095, lb + 0.0022), rod(0.0026, 6)) } } }
+}
+/// Quilted or pleated cloth: the form with folds running down it, pinched at `y0`.
+fn cloth(mut m: bloodshot.Mesh3D, f: Form, y0: f32, y1: f32, folds: f32, deep: f32, seed: f32) {
+    let nu = 97u64; let nv = 28u64; let p: Vec<bloodshot.V3> = []
+    for j in 0..nv { let w = j.to_f32()/(nv - 1).to_f32(); for i in 0..nu { let a = i.to_f32()/(nu - 1).to_f32()*TAU; let y = mix(y0, y1, w); let s1 = std.f32.sin(a*folds + 1.7*std.f32.sin(y*9.0 + seed)); let s2 = std.f32.sin(a*(folds*2.0 + 1.0) - y*22.0 + seed*3.0); let c = std.f32.sin(y*31.0 + 1.6*std.f32.sin(a*2.0 + seed)); p.push(skin_at(f, a, y, deep*(0.62*s1*std.f32.abs(s1) + 0.24*s2 + 0.30*c*std.f32.sin(w*3.1416)))) } }
+    sheet(mut m, p, nu, nv, f.s)
+}
+/// A flat blade of metal along a path in the YZ plane, `x` in front: thick in the middle, sharp at both sides.
+fn crest(mut m: bloodshot.Mesh3D, path: [[f32; 3]], thick: f32) {
+    let n = path.len(); let p: Vec<bloodshot.V3> = []
+    for j in 0..n { let a = path[if j == 0 { 0 } else { j - 1 }]; let b = path[if j + 1 == n { j } else { j + 1 }]; let d = v(0.0, b[0] - a[0], b[1] - a[1]).unit(); let side = v(0.0, -d.z, d.y); let c = v(0.0, path[j][0], path[j][1]); let w = path[j][2]
+        p.push(c.sub(side.mul(w))); p.push(c.sub(side.mul(w*0.5)).add(v(thick, 0.0, 0.0))); p.push(c.add(v(thick*0.55, 0.0, 0.0))); p.push(c.add(side.mul(w*0.5)).add(v(thick, 0.0, 0.0))); p.push(c.add(side.mul(w))); p.push(c.sub(v(thick, 0.0, 0.0))); p.push(c.sub(side.mul(w))) }
+    sheet(mut m, p, 7, n, 1.0); let q = m.positions.len(); let start = q - 7*n; for k in start..q { let t = m.positions[k]; let i = (k - start) % 7; if i == 5 { m.normals[k] = v(-1.0, 0.0, 0.0) } else { m.normals[k] = v(0.9, 0.0, 0.0).add(m.normals[k].mul(if m.normals[k].x < 0.0 { -0.35f32 } else { 0.35f32 })).unit() }; m.uvs[k] = uv(t.z*2.0, t.y*2.0) }
+    // Both sides of the metal, whichever way it is seen.
+    let from = m.indices.len() - 6*6*(n - 1); let to = m.indices.len(); for k in 0..((to - from)/3) { let a = m.indices[from + 3*k]; let b = m.indices[from + 3*k + 1]; let c = m.indices[from + 3*k + 2]; m.indices.push(a); m.indices.push(c); m.indices.push(b) }
+}
+fn arch(w: f32) -> Form { Form { s: 1.0, r: [ring(-0.60, -w, w, w, 2.0), ring(0.06, -w, w, w, 2.0)], b: [] } }
+/// A plate that hangs from its upper edge: +X outside, down along -Y.
+fn hanger(half: f32, bend: f32, tall: f32, rows: u64, dense: bool, badge: bool) -> Limb {
+    let p = bare(); let f = arch(bend); let a = half/bend; laced(mut p.shell, mut p.accent, f, -a, a, -tall, 0.0, rows, 0.004, 0.0, dense); lame(mut p.shell, f, -a, a, -0.004, 0.034, 0.009, 0.004, 0); cloth(mut p.frame, Form { s: 1.0, r: [ring(-tall - 0.01, -0.012, 0.010, half*0.94, 5.0), ring(0.02, -0.012, 0.010, half*0.94, 5.0)], b: [] }, -tall - 0.004, 0.016, 3.0, 0.002, 1.0)
+    if badge { for q in 0..3u64 { stub(mut p.steel, skin_at(f, (q.to_f32() - 1.0)*a*0.62, 0.017, 0.006), 0.0095) } }; p
+}
+fn stub(mut m: bloodshot.Mesh3D, at_: bloodshot.V3, r: f32) { m.push_mesh(bloodshot.Mesh3D.icosphere(1.0, 2u32), bloodshot.Transform3D { x: v(r*0.6, 0.0, 0.0), y: v(0.0, r, 0.0), z: v(0.0, 0.0, r), origin: at_ }) }
+
+fn chest(s: f32) -> Form { Form { s, r: [ring(-0.06, 0.0, 0.112, 0.158, 2.3), ring(0.04, 0.0, 0.116, 0.160, 2.3), ring(0.16, 0.004, 0.130, 0.176, 2.4), ring(0.29, 0.006, 0.138, 0.190, 2.5), ring(0.40, -0.004, 0.120, 0.180, 2.5), ring(0.49, -0.014, 0.080, 0.120, 2.3), ring(0.56, -0.016, 0.052, 0.060, 2.1)], b: [] } }
+fn y_torso(dense: bool) -> Limb {
+    let p = bare(); let f = chest(1.0); cloth(mut p.frame, f, -0.05, 0.555, 5.0, 0.006, 2.0); laced(mut p.shell, mut p.accent, f, 0.0, TAU, -0.055, 0.270, 5, 0.012, 0.0, dense)
+    lame(mut p.shell, f, -0.92, 0.92, 0.262, 0.430, 0.020, 0.012, 0); lame(mut p.shell, f, 2.12, 4.16, 0.262, 0.455, 0.020, 0.010, 0); lame(mut p.steel, f, -0.94, 0.94, 0.421, 0.436, 0.016, 0.014, 0); lame(mut p.steel, f, 2.10, 4.18, 0.446, 0.460, 0.014, 0.012, 0)
+    for k in 0..2u64 { let q = if k == 0 { 1.0f32 } else { -1.0f32 }; let c = Form { s: 1.0, r: f.r.clone(), b: [] }
+        // Shoulder straps over the top, with their toggles.
+        let pts: Vec<bloodshot.V3> = []; for j in 0..13u64 { let t = j.to_f32()/12.0; let x = mix(0.122, -0.128, t); let y = 0.420 + 0.082*std.f32.sin(t*3.1416) + 0.02*t; for i in 0..5u64 { let e = [-1.0f32, -0.85f32, 0.0f32, 0.85f32, 1.0f32][i]; pts.push(v(x, y + (if std.f32.abs(e) > 0.9 { 0.0f32 } else { 0.012f32 }) - 0.010*q*e*0.5, 0.128*q + 0.032*e)) } }; sheet(mut p.shell, pts, 5, 13, -1.0)
+        stub(mut p.steel, skin_at(c, 0.62*q, 0.405, 0.030), 0.012); p.accent.push_tube(skin_at(c, 0.62*q, 0.400, 0.030), skin_at(c, 0.70*q, 0.335, 0.030), rod(0.0045, 10)); p.accent.push_tube(skin_at(c, 0.62*q, 0.400, 0.030), skin_at(c, 0.50*q, 0.340, 0.030), rod(0.0045, 10)) }
+    let g = Form { s: 1.0, r: f.r.clone(), b: [] }; p.steel.push_mesh(bloodshot.Mesh3D.ring(0.026, 0.034, 0.006, 0.002, 48), bloodshot.Transform3D { x: v(0.0, 0.0, 1.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 1.0, 0.0), origin: skin_at(g, 0.0, 0.350, 0.020) }); for i in 0..5u64 { let a = i.to_f32()*TAU/5.0; stub(mut p.steel, skin_at(g, 0.0, 0.350, 0.018).add(v(0.0, 0.013*std.f32.cos(a), 0.013*std.f32.sin(a))), 0.0065) }
+    p
+}
+fn y_pelvis() -> Limb {
+    let p = bare(); let f = Form { s: 1.0, r: [ring(-0.16, 0.0, 0.10, 0.13, 2.3), ring(-0.06, 0.0, 0.128, 0.168, 2.3), ring(0.06, 0.0, 0.118, 0.160, 2.3), ring(0.13, 0.0, 0.112, 0.155, 2.3)], b: [] }; cloth(mut p.frame, f, -0.155, 0.12, 7.0, 0.010, 4.0)
+    // The sash, three turns of it, and the knot.
+    for k in 0..3u64 { let y = 0.052 + 0.020*k.to_f32(); let last = skin_at(f, 0.0, y, 0.020); for i in 1..49u64 { let a = i.to_f32()/48.0*TAU; let q = skin_at(f, a, y + 0.004*std.f32.sin(a*3.0 + k.to_f32()), 0.020); p.accent.push_tube(last, q, rod(0.0115, 10)); last = q } }
+    p.accent.push_mesh(bloodshot.Mesh3D.icosphere(1.0, 2u32), bloodshot.Transform3D { x: v(0.022, 0.0, 0.0), y: v(0.0, 0.026, 0.0), z: v(0.0, 0.0, 0.034), origin: v(0.150, 0.072, 0.03) }); for q in [-1.0f32, 1.0f32] { p.accent.push_tube(v(0.155, 0.065, 0.03), v(0.165, -0.13, 0.03 + 0.045*q), bloodshot.TubeOptions { r0: 0.010, r1: 0.015, segments: 10, cap: true }) }
+    // The empty scabbard, edge up through the sash on the left.
+    let last = v(0.0, 0.0, 0.0); for i in 0..25u64 { let t = i.to_f32()/24.0; let q = v(0.20 - 0.80*t, 0.105 - 0.29*t - 0.055*t*(1.0 - t)*4.0*0.4, -0.185 - 0.09*t); if i > 0 { p.shell.push_tube(last, q, bloodshot.TubeOptions { r0: 0.0175 - 0.004*t, r1: 0.0175 - 0.004*t, segments: 18, cap: true }) }; last = q }; p.steel.push_tube(v(0.215, 0.110, -0.183), v(0.185, 0.100, -0.187), rod(0.0195, 24)); p.steel.push_tube(v(-0.572, -0.178, -0.272), v(-0.612, -0.191, -0.277), rod(0.0150, 24)); for i in 0..5u64 { let x = 0.10 - 0.010*i.to_f32(); p.accent.push_mesh(bloodshot.Mesh3D.ring(0.016, 0.0215, 0.008, 0.003, 24), bloodshot.Transform3D { x: v(0.0, 0.0, 1.0), y: v(1.0, 0.33, 0.0).unit(), z: v(-0.33, 1.0, 0.0).unit(), origin: v(x, 0.105 - 0.29*(0.20 - x)/0.8 - 0.008, -0.196) }) }
+    p
+}
+fn y_upper(s: f32) -> Limb { let p = bare(); let f = Form { s, r: [ring(-0.345, 0.0, 0.050, 0.050, 2.2), ring(-0.28, -0.004, 0.066, 0.064, 2.2), ring(-0.12, -0.004, 0.080, 0.076, 2.2), ring(0.02, 0.0, 0.082, 0.074, 2.2), ring(0.075, 0.0, 0.050, 0.040, 2.2)], b: [] }; cloth(mut p.frame, f, -0.340, 0.070, 4.0, 0.013, 3.0 + s); laced(mut p.shell, mut p.accent, f, 0.55, 2.6, -0.315, -0.215, 2, 0.012, 0.0, false); p }
+fn y_fore(s: f32) -> Limb {
+    let p = bare(); let f = Form { s, r: [ring(-0.300, 0.0, 0.034, 0.030, 2.2), ring(-0.22, 0.0, 0.042, 0.038, 2.2), ring(-0.08, 0.0, 0.054, 0.050, 2.2), ring(0.04, 0.0, 0.052, 0.050, 2.2)], b: [] }; cloth(mut p.frame, f, -0.298, 0.038, 4.0, 0.005, 7.0 + s)
+    for i in 0..7u64 { let a = 0.05 + 0.44*i.to_f32(); lame(mut p.shell, f, a - 0.165, a + 0.165, -0.270 + 0.01*std.f32.abs(i.to_f32() - 3.0), -0.050, 0.0095, 0.0100, 0); for k in 0..3u64 { stub(mut p.steel, skin_at(f, a, -0.075 - 0.080*k.to_f32(), 0.0100), 0.0044) } }
+    for y in [-0.262f32, -0.165f32, -0.060f32] { let last = skin_at(f, 0.0, y, 0.0125); for i in 1..25u64 { let q = skin_at(f, i.to_f32()/24.0*TAU, y, 0.0125); p.accent.push_tube(last, q, rod(0.0042, 8)); last = q } }; stub(mut p.shell, v(-0.052, 0.0, 0.0), 0.040); p
+}
+fn y_thigh(s: f32) -> Limb { let p = bare(); let f = Form { s, r: [ring(-0.545, 0.004, 0.078, 0.080, 2.2), ring(-0.46, 0.004, 0.108, 0.108, 2.2), ring(-0.30, 0.0, 0.132, 0.126, 2.2), ring(-0.10, 0.0, 0.130, 0.120, 2.2), ring(0.07, 0.0, 0.085, 0.080, 2.2)], b: [] }; cloth(mut p.frame, f, -0.540, 0.065, 9.0, 0.017, 5.0 + s); laced(mut p.shell, mut p.accent, f, -1.0, 1.25, -0.465, -0.235, 4, 0.016, 0.0, false); p }
+fn y_shin(s: f32) -> Limb {
+    let p = bare(); let f = Form { s, r: [ring(-0.49, 0.0, 0.040, 0.040, 2.2), ring(-0.40, 0.0, 0.046, 0.044, 2.2), ring(-0.18, -0.006, 0.068, 0.062, 2.2), ring(-0.04, 0.0, 0.068, 0.068, 2.2), ring(0.03, 0.0, 0.055, 0.058, 2.2)], b: [bump(3.14, -0.16, 0.9, 0.10, 0.014)] }; cloth(mut p.frame, f, -0.488, 0.028, 5.0, 0.006, 9.0 + s)
+    for i in 0..7u64 { let a = -1.32 + 0.44*i.to_f32(); let k = std.f32.abs(i.to_f32() - 3.0); lame(mut p.shell, f, a - 0.185, a + 0.185, -0.430 + 0.012*k, -0.055 - 0.012*k, 0.0110, 0.0120, 0); for q in 0..3u64 { stub(mut p.steel, skin_at(f, a, -0.095 - 0.135*q.to_f32(), 0.0125), 0.0050) } }
+    for y in [-0.36f32, -0.13f32] { let last = skin_at(f, 0.0, y, 0.0165); for i in 1..25u64 { let q = skin_at(f, i.to_f32()/24.0*TAU, y, 0.0165); p.accent.push_tube(last, q, rod(0.0052, 8)); last = q } }; lame(mut p.shell, Form { s, r: [ring(-0.09, 0.024, 0.050, 0.050, 2.0), ring(0.0, 0.026, 0.062, 0.060, 2.0), ring(0.085, 0.022, 0.050, 0.050, 2.0)], b: [] }, -1.05, 1.05, -0.075, 0.072, 0.010, 0.004, 0); p
+}
+fn y_foot(s: f32) -> Limb {
+    let p = bare(); let f = Form { s: -s, r: [ring(-0.092, -0.050, 0.026, 0.032, 2.4), ring(-0.055, -0.040, 0.046, 0.040, 2.4), ring(0.01, -0.036, 0.050, 0.042, 2.4), ring(0.09, -0.055, 0.034, 0.048, 2.4), ring(0.155, -0.064, 0.024, 0.046, 2.5), ring(0.212, -0.070, 0.014, 0.030, 2.3)], b: [bump(0.0, 0.17, 0.16, 0.05, -0.006)] }
+    let q = bare(); cloth(mut q.frame, f, -0.090, 0.210, 3.0, 0.002, 1.0); p.frame.push_mesh(q.frame, bloodshot.Transform3D { x: v(0.0, 1.0, 0.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 0.0, -1.0), origin: v(0.0, 0.0, 0.0) })
+    for i in 0..15u64 { let x = -0.098 + 0.0222*i.to_f32(); let w = 0.036 + 0.014*std.f32.sin(clamp((x + 0.02)/0.23, 0.0, 1.0)*3.1416); p.steel.push_tube(v(x, -0.086, -w), v(x, -0.086, w), rod(0.0115, 10)) }
+    for k in 0..2u64 { let z = if k == 0 { 0.040f32 } else { -0.040f32 }; p.accent.push_tube(v(0.165, -0.070, 0.0), v(0.055, -0.020, z*1.05), rod(0.0060, 10)); p.accent.push_tube(v(0.055, -0.020, z*1.05), v(-0.030, 0.022, z*1.12), rod(0.0060, 10)); p.accent.push_tube(v(-0.030, 0.022, z*1.12), v(-0.092, -0.030, z*0.4), rod(0.0060, 10)) }; p
+}
+/// The war mask on its own.
+fn y_mask(horned: bool) -> Limb {
+    let p = bare(); let skull = Form { s: 1.0, r: [ring(-0.07, -0.005, 0.054, 0.058, 2.0), ring(0.0, 0.004, 0.062, 0.062, 2.0), ring(0.06, 0.012, 0.082, 0.070, 2.1), ring(0.13, 0.006, 0.092, 0.080, 2.1), ring(0.20, 0.0, 0.096, 0.082, 2.0)], b: [bump(0.42, 0.131, 0.20, 0.013, -0.012), bump(-0.42, 0.131, 0.20, 0.013, -0.012)] }
+    // The mask: cheeks, nose, a snarl, folds that run round it.
+    let g = Form { s: 1.0, r: [ring(-0.004, 0.012, 0.062, 0.052, 2.0), ring(0.03, 0.012, 0.080, 0.066, 2.1), ring(0.075, 0.012, 0.090, 0.078, 2.1), ring(0.13, 0.008, 0.095, 0.084, 2.1)], b: [bump(0.62, 0.090, 0.26, 0.020, 0.015), bump(-0.62, 0.090, 0.26, 0.020, 0.015), bump(0.0, 0.098, 0.13, 0.024, 0.026), bump(0.13, 0.088, 0.10, 0.009, 0.010), bump(-0.13, 0.088, 0.10, 0.009, 0.010), bump(0.0, 0.050, 0.46, 0.0095, -0.026), bump(0.0, 0.066, 0.50, 0.007, 0.007), bump(0.0, 0.033, 0.42, 0.008, 0.007), bump(0.0, 0.012, 0.28, 0.014, 0.015)] }
+    let pts: Vec<bloodshot.V3> = []; let nu = 121u64; let nv = 76u64; for j in 0..nv { let w = j.to_f32()/(nv - 1).to_f32(); for i in 0..nu { let a = mix(-1.42, 1.42, i.to_f32()/(nu - 1).to_f32()); let top = 0.108 + 0.020*std.f32.exp(-a*a*60.0) + 0.030*ramp(0.75, 1.3, std.f32.abs(a)); let y = mix(0.0, top, w); let rim = clamp(std.f32.min(w, 1.0 - w)*18.0, 0.0, 1.0); let d = std.f32.sqrt((a*0.085)*(a*0.085) + (y - 0.050)*(y - 0.050)); let fold = if d > 0.030 && d < 0.075 && y < 0.105 { 0.0024*std.f32.sin((d - 0.030)*420.0)*ramp(0.20, 0.55, std.f32.abs(a)) } else { 0.0f32 }; pts.push(skin_at(g, a, y, 0.006*rim + fold - 0.002)) } }; sheet(mut p.shell, pts, nu, nv, 1.0)
+    for i in 0..12u64 { let a = (i.to_f32() - 5.5)*0.062; let fang = i == 2 || i == 9; let c = skin_at(g, a, 0.0575, 0.012); p.steel.push_tube(c, c.add(v(-0.001, if fang { -0.0165f32 } else { -0.0085f32 }, 0.0)), bloodshot.TubeOptions { r0: 0.0030, r1: if fang { 0.0006f32 } else { 0.0024f32 }, segments: 8, cap: true }); if horned && !fang { let l = skin_at(g, a, 0.0420, 0.011); p.steel.push_tube(l, l.add(v(0.0, 0.0065, 0.0)), bloodshot.TubeOptions { r0: 0.0028, r1: 0.0020, segments: 8, cap: true }) } }
+    for q in [-1.0f32, 1.0f32] { p.lamp.push_mesh(bloodshot.Mesh3D.icosphere(1.0, 3u32), bloodshot.Transform3D { x: v(0.0050, 0.0, 0.0), y: v(0.0, 0.0048, 0.0), z: v(0.0, 0.0, 0.0125), origin: skin_at(skull, 0.42*q, 0.131, 0.0065) }); p.accent.push_tube(skin_at(g, 1.05*q, 0.060, 0.010), skin_at(g, 0.55*q, 0.004, 0.006), rod(0.0045, 8))
+        if horned { for i in 0..16u64 { let a = 0.10*q + 0.028*q*i.to_f32(); let r = skin_at(g, a, 0.0690, 0.012); let o = r.add(v(0.012, -0.018 - 0.020*rnd(i, 3), 0.026*q + 0.020*q*rnd(i, 5))); p.accent.push_tube(r, o, bloodshot.TubeOptions { r0: 0.0022, r1: 0.0004, segments: 6, cap: true }) } } }
+    p
+}
+/// Helmet and war mask. `horned` picks the crest and the face.
+fn y_head(horned: bool, dense: bool) -> Limb {
+    let p = bare(); let skull = Form { s: 1.0, r: [ring(-0.07, -0.005, 0.054, 0.058, 2.0), ring(0.0, 0.004, 0.062, 0.062, 2.0), ring(0.06, 0.012, 0.082, 0.070, 2.1), ring(0.13, 0.006, 0.092, 0.080, 2.1), ring(0.20, 0.0, 0.096, 0.082, 2.0)], b: [bump(0.42, 0.131, 0.20, 0.013, -0.012), bump(-0.42, 0.131, 0.20, 0.013, -0.012)] }; cloth(mut p.frame, skull, -0.065, 0.195, 3.0, 0.0015, 2.0)
+    laced(mut p.shell, mut p.accent, Form { s: 1.0, r: [ring(-0.10, 0.020, 0.095, 0.090, 2.0), ring(0.01, 0.012, 0.064, 0.058, 2.0)], b: [] }, -1.15, 1.15, -0.085, 0.002, 3, 0.004, 0.002, dense)
+    // The bowl: thirty-two ridges to the crown.
+    let b = Form { s: 1.0, r: [ring(0.140, -0.004, 0.120, 0.108, 2.0), ring(0.175, -0.004, 0.121, 0.109, 2.0), ring(0.215, -0.006, 0.108, 0.098, 2.0), ring(0.245, -0.008, 0.082, 0.074, 2.0), ring(0.264, -0.010, 0.046, 0.042, 2.0), ring(0.272, -0.010, 0.012, 0.012, 2.0)], b: [] }
+    let bow_: Vec<bloodshot.V3> = []; let bu = 32u64*8 + 1; for j in 0..26u64 { let w = j.to_f32()/25.0; for i in 0..bu { let a = i.to_f32()/(bu - 1).to_f32()*TAU; let c = std.f32.abs(std.f32.cos(a*16.0)); let c2 = c*c; let c8 = c2*c2*c2*c2; bow_.push(skin_at(b, a, mix(0.142, 0.272, 1.0 - (1.0 - w)*(1.0 - w)), 0.0042*c8*(1.0 - w*0.6))) } }; sheet(mut p.shell, bow_, bu, 26, 1.0)
+    p.steel.push_mesh(bloodshot.Mesh3D.ring(0.008, 0.021, 0.010, 0.003, 32), at(v(-0.010, 0.274, 0.0))); lame(mut p.steel, b, 0.0, TAU, 0.138, 0.152, 0.006, 0.005, 0)
+    let brim: Vec<bloodshot.V3> = []; for j in 0..9u64 { let w = [0.0f32, 0.35f32, 0.7f32, 0.95f32, 1.0f32, 0.95f32, 0.7f32, 0.35f32, 0.0f32][j]; let low = if j > 4 { -0.0035f32 } else { 0.0f32 }; for i in 0..41u64 { let a = mix(-1.18, 1.18, i.to_f32()/40.0); let q = skin_at(b, a, 0.150, 0.002 + 0.050*w*std.f32.cos(a*1.15)); brim.push(v(q.x, 0.160 - 0.008*w*w + low, q.z)) } }; sheet(mut p.shell, brim, 41, 9, -1.0); for i in 0..40u64 { let a = mix(-1.18, 1.18, i.to_f32()/40.0); let c = mix(-1.18, 1.18, (i + 1).to_f32()/40.0); let q = skin_at(b, a, 0.150, 0.052*std.f32.cos(a*1.15)); let r = skin_at(b, c, 0.150, 0.052*std.f32.cos(c*1.15)); p.steel.push_tube(v(q.x, 0.1500, q.z), v(r.x, 0.1500, r.z), rod(0.0028, 8)) }
+    // The neck guard flares over the shoulders, its first row turned back beside the face.
+    laced(mut p.shell, mut p.accent, Form { s: 1.0, r: [ring(0.0, -0.012, 0.128, 0.122, 2.0), ring(0.16, -0.006, 0.120, 0.110, 2.0)], b: [] }, 1.12, TAU - 1.12, 0.000, 0.148, 4, 0.004, 0.0165, dense)
+    for q in [-1.0f32, 1.0f32] { let w: Vec<bloodshot.V3> = []; for j in 0..7u64 { let t = j.to_f32()/6.0; for i in 0..9u64 { let e = i.to_f32()/8.0; let bend = e*e; w.push(v(0.052 + 0.020*e - 0.055*bend, mix(0.090, 0.158, t) + 0.010*e, (0.112 + 0.075*e)*q)) } }; sheet(mut p.shell, w, 9, 7, q); let back: Vec<bloodshot.V3> = []; for k in w { back.push(k.add(v(-0.004, 0.0, 0.0))) }; sheet(mut p.shell, back, 9, 7, -q); stub(mut p.steel, v(0.062, 0.128, 0.152*q), 0.0125) }
+    let gold = bare(); let path: Vec<[f32; 3]> = []
+    if horned { for q in [-1.0f32, 1.0f32] { let h: Vec<[f32; 3]> = []; for i in 0..19u64 { let t = i.to_f32()/18.0; let y = 0.01 + 0.245*std.f32.pow(t, 1.25); let z = q*(0.016 + 0.135*std.f32.sin(t*2.0)*(1.0 - 0.25*t)); h.push([y, z, (0.010 + 0.020*t)*(if t > 0.93 { 0.55f32 } else { 1.0f32 })]) }; crest(mut gold.steel, h, 0.0022) }; stub(mut gold.steel, v(0.004, 0.012, 0.0), 0.024) }
+    else { for i in 0..33u64 { let t = i.to_f32()/32.0; let a = mix(-2.55, 2.55, t); let k = std.f32.cos(a*0.6); path.push([0.128 - 0.126*std.f32.cos(a), 0.142*std.f32.sin(a), 0.0012 + 0.0270*std.f32.max(0.0, k)]) }; crest(mut gold.steel, path, 0.0022); stub(mut gold.steel, v(0.005, 0.010, 0.0), 0.017) }
+    p.steel.push_mesh(gold.steel, turn(v(0.128, 0.158, 0.0), 0.0, 0.16, 0.0)); p
+}
+/// The sword along +X from the guard, edge down (-Y), curving up to its point. Parts: steel blade, cord grip, dark ray skin, gilt fittings.
+fn katana() -> Limb {
+    let p = bare(); let n = 64u64; let pts: Vec<bloodshot.V3> = []; let across: Vec<f32> = []; let long = 0.760f32
+    for j in 0..(n + 1) { let t = j.to_f32()/n.to_f32(); let x = long*t; let y = blade_y(x); let tip = clamp((t - 0.945)/0.055, 0.0, 1.0); let w = mix(0.0160, 0.0120, t)
+        let top = w*(1.0 - 0.10*tip); let edge = mix(-w, w*0.86, tip*tip); let ridge = mix(w*0.30, w*0.90, tip*tip); let thick = 0.0036*(1.0 - 0.25*t)*(1.0 - 0.97*tip*tip)
+        for q in 0..8u64 { let c = [[top, 0.0f32], [top*0.93, thick*0.80], [ridge, thick], [mix(ridge, edge, 0.55), thick*0.52], [edge, 0.0f32], [mix(ridge, edge, 0.55), -thick*0.52], [ridge, -thick], [top*0.93, -thick*0.80]][q]; pts.push(v(x, y + c[0], c[1])); across.push([0.02f32, 0.05f32, 0.36f32, 0.70f32, 0.99f32, 0.70f32, 0.36f32, 0.05f32][q]) } }
+    for q in 0..8u64 { let r = (q + 1) % 8; let base = p.shell.positions.len().to_u32(); for j in 0..(n + 1) { let a = pts[j*8 + q]; let b = pts[j*8 + r]; let k = if j == n { j - 1 } else { j }; let nn = pts[(k + 1)*8 + q].sub(pts[k*8 + q]).cross(b.sub(a)); let l = nn.length(); let m = if l > 1.0e-14 { nn.mul(-1.0/l) } else { v(0.0, 0.0, if q < 4 { 1.0f32 } else { -1.0f32 }) }; let fix = if m.dot(a.add(b).mul(0.5).sub(v(a.x, blade_y(a.x), 0.0))) < 0.0 { -1.0f32 } else { 1.0f32 }
+            p.shell.positions.push(a); p.shell.normals.push(m.mul(fix)); p.shell.uvs.push(uv(a.x*2.2, across[q])); p.shell.positions.push(b); p.shell.normals.push(m.mul(fix)); p.shell.uvs.push(uv(b.x*2.2, across[r])) }
+        for j in 0..n.to_u32() { let k = base + 2u32*j; for w in [k, k + 1u32, k + 2u32, k + 1u32, k + 3u32, k + 2u32] { p.shell.indices.push(w) } } }
+    p.steel.push_beveled_box(v(0.026, 0.033, 0.0090), 0.0022, 2, at(v(0.012, 0.0, 0.0)))
+    let turn_ = bloodshot.Transform3D { x: v(0.0, 0.0, 1.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 1.0, 0.0), origin: v(-0.003, 0.0, 0.0) }; p.steel.push_mesh(bloodshot.Mesh3D.ring(0.006, 0.0405, 0.0055, 0.0018, 64), turn_); for i in 0..8u64 { let a = i.to_f32()*TAU/8.0; stub(mut p.steel, v(-0.003, 0.031*std.f32.cos(a), 0.031*std.f32.sin(a)), 0.0062) }
+    let grip: Vec<bloodshot.V3> = []; for j in 0..21u64 { let t = j.to_f32()/20.0; for i in 0..25u64 { let a = i.to_f32()/24.0*TAU; let w = 1.0 - 0.10*std.f32.sin(t*3.14); grip.push(v(-0.006 - 0.250*t, blade_y(-0.25*t) + 0.0165*w*std.f32.cos(a), 0.0118*w*std.f32.sin(a))) } }; sheet(mut p.frame, grip, 25, 21, 1.0); let twin = bare(); sheet(mut twin.frame, grip, 25, 21, -1.0); p.frame.push_mesh(twin.frame, at(v(0.0, 0.0, 0.0)))
+    for k in 0..4u64 { let last = v(0.0, 0.0, 0.0); for i in 0..181u64 { let t = i.to_f32()/180.0; let a = (if k % 2 == 0 { 1.0f32 } else { -1.0f32 })*t*TAU*5.5 + (if k < 2 { 0.0f32 } else { 0.42f32 }); let w = 1.0 - 0.10*std.f32.sin(t*3.14); let q = v(-0.010 - 0.238*t, blade_y(-0.25*t) + 0.0186*w*std.f32.cos(a), 0.0138*w*std.f32.sin(a)); if i > 0 { p.accent.push_tube(last, q, rod(0.0026, 6)) }; last = q } }
+    p.steel.push_beveled_box(v(0.014, 0.038, 0.028), 0.006, 3, at(v(-0.258, blade_y(-0.25), 0.0))); p.steel.push_beveled_box(v(0.010, 0.037, 0.028), 0.004, 3, at(v(-0.012, 0.0, 0.0))); p
+}
+/// Height of the blade's centre line at `x` metres from the guard.
+fn blade_y(x: f32) -> f32 { let t = x/0.76; 0.030*t*t }
+fn yoroi(mut g: bloodshot.Geometry3D, dense: bool, horned: bool) -> BodyRig {
+    BodyRig { p: [keep(mut g, y_pelvis()), keep(mut g, y_torso(dense)), keep(mut g, y_upper(-1.0)), keep(mut g, y_upper(1.0)), keep(mut g, y_fore(-1.0)), keep(mut g, y_fore(1.0)), keep(mut g, y_thigh(-1.0)), keep(mut g, y_thigh(1.0)), keep(mut g, y_shin(-1.0)), keep(mut g, y_shin(1.0)), keep(mut g, y_foot(-1.0)), keep(mut g, y_foot(1.0)), keep(mut g, y_head(horned, dense)), keep(mut g, katana()), keep(mut g, hanger(0.150, 0.34, 0.300, 6, dense, true)), keep(mut g, hanger(0.076, 0.30, 0.255, 4, dense, false)), keep(mut g, b_hand(-1.0, 1.0, 0.0, false)), keep(mut g, b_hand(1.0, 1.0, 0.0, false))] }
+}

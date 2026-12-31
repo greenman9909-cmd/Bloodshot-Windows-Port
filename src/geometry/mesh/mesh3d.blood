@@ -43,7 +43,12 @@ pub struct Geometry3D {
     pub map_count: u32 = 0u32
     /// Incremented whenever `Geometry3D.rewind` shrinks at least one stream.
     pub generation: u64 = 0u64
+    /// Plain names given with `add_named`, so tools can say "rim" and not "mesh 31".
+    pub names: Vec<MeshName> = []
 }
+
+/// One mesh and the name its author gave it.
+pub struct MeshName { pub mesh: u32, pub name: str }
 
 // A dense ID remains exactly representable in an f32 packet even after
 // several 4K images. Zero width denotes encoded bytes in a GLB bufferView.
@@ -136,6 +141,20 @@ priv fn mesh3d_valid(g: Geometry3D, mesh: Mesh3D) -> bool {
 pub fn Geometry3D.add(mut g: Geometry3D, move mesh: Mesh3D) -> MeshId {
     if !mesh3d_valid(g, mesh) { return MeshId { index: MESH_INVALID_ID } }
     mesh3d_append_valid(mut g, move mesh, MESH_INVALID_ID)
+}
+
+/// `add`, plus a name that `--session` reports from `pick` and `objects`.
+/// Names never reach the renderer. An invalid mesh is not named.
+pub fn Geometry3D.add_named(mut g: Geometry3D, name: str, move mesh: Mesh3D) -> MeshId {
+    let id = g.add(move mesh)
+    if id.index != MESH_INVALID_ID { g.names.push(MeshName { mesh: id.index, name: name.clone() }) }
+    id
+}
+
+/// The name given to `mesh`, or `mesh N` when it has none.
+pub fn Geometry3D.name_of(g: Geometry3D, mesh: u32) -> str {
+    for n in g.names { if n.mesh == mesh { return n.name.clone() } }
+    "mesh $mesh"
 }
 
 // An earlier ordinary or shutter span in this same bank is eligible only

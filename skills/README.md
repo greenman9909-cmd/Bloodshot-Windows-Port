@@ -1,4 +1,11 @@
-# Original Bloodshot skill and Windows port
+# Skills
+
+- `bloodshot/`: Anomaly's original engine manual, unchanged.
+- [`bloodshot-short-films/`](bloodshot-short-films/SKILL.md): how to make a whole film, written while making the five example films. Works with any coding model that can edit files, run commands and look at pictures.
+
+To use the film skill outside this repository, copy its folder into `~/.claude/skills/` for Claude Code, or tell another model to read its `SKILL.md`.
+
+## Original Bloodshot skill and Windows port
 
 `bloodshot/` is the original Anomaly Bloodshot skill from [pinned upstream dec5773](https://github.com/anomalyco/bloodshot/tree/dec5773b290b42b55f097c703e7cc4fdd0b55b7e/skills/bloodshot), including runnable examples, reference documents and the shot calculator wrapper. All 23 upstream Git blobs are unchanged; hashes are in `upstream-skill-lock.json`. Original copyright (c) 2026 Anomaly, MIT [license](../LICENSE).
 

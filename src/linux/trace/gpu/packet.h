@@ -1,5 +1,6 @@
 #pragma once
 #include "../../compute.h"
+#include "../../rays.h"
 #include "../transport.h"
 #include "../maps.h"
 #include "../../../gpu/pathtrace_map_abi.h"
@@ -28,6 +29,20 @@ typedef struct TraceBuffers {
   int sky;
   uint32_t *roots;
   size_t node_count,index_count,pose_word;
+  // Hardware ray structures (hardware.c). `flat`: the bank was packed for them.
+  bool flat;
+  Storage ray_index;
+  RayMesh **ray_mesh;
+  size_t ray_meshes;
+  // Bending meshes own one structure per shutter slot, built from these
+  // interpolated copies. NULL for every other mesh.
+  RayMesh *(*ray_bent)[RaySlots];
+  Storage bent_vertex,bent_index;
+  RayScene *ray_scene[RaySlots];
+  unsigned ray_slots,ray_room;
+  // Settled tile height and samples per submission from the previous frame.
+  // Only sizes the next frame's submissions; never reaches a pixel.
+  uint32_t warm_width,warm_rows,warm_spp,warm_key;
 } TraceBuffers;
 
 // Exact counts include the cached prefix and each posed mesh instance.
@@ -35,7 +50,7 @@ typedef struct TraceBuffers {
 typedef struct {
   size_t nodes,words,vertices,sky,texels;
   unsigned rows;
-  bool paged;
+  bool paged,rays;
 } Layout;
 
 // film.wgsl.inc. Chunks use aligned uniform offsets, not queue writes to
@@ -53,6 +68,7 @@ typedef struct {
   float fog_sun_inscatter,fog_anisotropy;
   uint32_t sphere_top;
   V4 fog0,fog1,fog3,fog4;
+  uint32_t clip[4];
 } Batch;
 typedef struct {
   Material m;
@@ -66,11 +82,16 @@ typedef struct {
   float second,third;
   V4 worst,next;
 } Pixel;
-static_assert(sizeof(Batch)==544 && offsetof(Batch,sw)==360 && offsetof(Batch,backdrop)==376 && offsetof(Batch,domain)==432 && offsetof(Batch,fog0)==480);
+static_assert(sizeof(Batch)==560 && offsetof(Batch,sw)==360 && offsetof(Batch,backdrop)==376 && offsetof(Batch,domain)==432 && offsetof(Batch,fog0)==480);
 static_assert(sizeof(DrawPacket)==4*DrawWords+80 && sizeof(DrawPacket)==496 && sizeof(Pixel)==96);
 #pragma GCC visibility push(hidden)
 bool pt_reserve(Compute *g,Table *table,bool paged,size_t bytes);
 void pt_write(Compute *g,Table *table,size_t offset,const void *data,size_t bytes);
+void pt_rays_clear(TraceBuffers *b);
+bool pt_rays_move(const World *w);
+bool pt_rays_fit(Compute *g,const World *w,const Layout *p);
+size_t pt_ray_indices(const Bank *bank);
+const char *pt_rays(Compute *g,TraceBuffers *b,const World *w,size_t first);
 size_t pt_clusters(const World *w,Batch *batch);
 const char *pt_volume(Compute *g,TraceBuffers *b,const World *w,Batch *packet,Extras *extra);
 size_t pt_tile(const Exposure *e,Batch *batch);

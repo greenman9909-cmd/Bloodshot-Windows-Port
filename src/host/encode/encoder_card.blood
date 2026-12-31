@@ -1,0 +1,83 @@
+/// Windows: does the NVIDIA encoder open for this format and size, and which encoder a preset
+/// that needs one gets. An explicit `Backend.Nvenc` is never replaced; only `Backend.Auto` may
+/// fall back to software, and the choice is reported.
+namespace bloodshot
+
+/// The options to encode with, and the line to print about the encoder ("" says nothing).
+priv struct EncoderChoice {
+    options: RenderOptions
+    note: str
+}
+
+priv fn nvenc_name(fmt: Format) -> str {
+    match fmt {
+        Format.Mp4Hevc | Format.Mp4Hevc10 => "hevc_nvenc"
+        Format.Mp4Av1 => "av1_nvenc"
+        _ => "h264_nvenc"
+    }
+}
+
+/// Encodes one black picture at the real size: NVENC has a smallest and largest size per codec,
+/// and being listed by `ffmpeg -encoders` does not mean the driver can open it.
+/// Returns `.None` when it opens, else the reason.
+priv fn nvenc_problem(fmt: Format, spec: CanvasSpec) -> Option<str> needs { std.sys.Process, Host } {
+    let name = nvenc_name(fmt)
+    let size = "${spec.width_px.to_u64()}x${spec.height_px.to_u64()}"
+    let pix = if fmt is Format.Mp4Hevc10 | Format.Mp4Av1 { "p010le" } else { "nv12" }
+    let key = "$name $pix $size"
+    let known = Host.encoder_memo(key, 0u64)
+    if known == 1u64 { return .None }
+    if known == 2u64 { return .Some("$name did not open at $size earlier in this process") }
+    let cmd = std.sys.command("ffmpeg")
+    cmd.args = [
+        "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=black:s=$size:r=30",
+        "-frames:v", "1", "-vf", "format=$pix", "-c:v", name.clone(), "-f", "null", "-",
+    ]
+    cmd.timeout_ns = 30_000_000_000u64
+    let ran = try { std.sys.Process.run_status(cmd)? } catch {
+        std.sys.IoError { .. } => return .Some("cannot run ffmpeg")
+    }
+    let opens = ran.status is std.sys.Exit.Code { code: 0u8 }
+    let _ = Host.encoder_memo(key, if opens { 1u64 } else { 2u64 })
+    if opens { return .None }
+    let lines = ran.stderr.trim().lines()
+    let why = if lines.len() > 0 { lines[0].trim().clone() } else { "ffmpeg gave no reason" }
+    .Some("$name does not open at $size: $why")
+}
+
+/// Draft and target-bitrate renders need a fast or rate-controlled encoder. `Auto` had none on
+/// Windows and refused; it now takes the card when it opens, else x264 or x265.
+priv fn choose_encoder(spec: CanvasSpec, options: RenderOptions) -> EncoderChoice
+    needs { std.sys.Process, Host } fails { Error } {
+    if std.os.target_os() != 2u8 { return EncoderChoice { options, note: "" } }
+    let name = nvenc_name(options.format)
+    if options.backend is Backend.Nvenc {
+        if nvenc_problem(options.format, spec) is .Some(why) {
+            fail err(ErrorKind.Encode, "nvenc was requested but cannot be used: $why. Choose --backend ffmpeg for the software encoder")
+        }
+        return EncoderChoice { options, note: "$name (NVIDIA card)" }
+    }
+    if !(options.backend is Backend.Auto) || !(options.draft || options.video_bitrate_kbps > 0u32) {
+        return EncoderChoice { options, note: "" }
+    }
+    match nvenc_problem(options.format, spec) {
+        .None => EncoderChoice { options: RenderOptions { backend: Backend.Nvenc, ..options }, note: "$name (NVIDIA card)" }
+        .Some(why) => {
+            let soft = if options.format is Format.Mp4Hevc { "libx265" } else { "libx264" }
+            EncoderChoice { options, note: "$soft (software; $why)" }
+        }
+    }
+}
+
+/// Formats that promise more than 8 bits, fed from the 16-bit float canvas on Windows.
+priv fn deep_format(fmt: Format) -> bool {
+    std.os.target_os() == 2u8 && (fmt is Format.Mp4Hevc10 | Format.Mp4Av1 | Format.MovLosslessRgb16)
+}
+
+/// True when the pipe carries RGBA64LE from a `CanvasSpec.deep` canvas instead of BGRA8.
+priv fn deep_pipe(spec: CanvasSpec, fmt: Format) -> bool { spec.deep && deep_format(fmt) }
+
+/// The bytes `Encoder.write_frame` takes for one frame.
+priv fn pipe_frame_bytes(spec: CanvasSpec, fmt: Format) -> u64 {
+    if deep_pipe(spec, fmt) { spec.frame_bytes() * 2 } else { spec.frame_bytes() }
+}

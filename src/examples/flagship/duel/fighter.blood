@@ -1,0 +1,58 @@
+/// One fighter: the pose of the body, and the sword that the hands must hold. The sword leads and both arms are solved to it.
+namespace bloodshot.duel
+
+@derive(Copy)
+struct Stance { b: BPose, h: bloodshot.V3, d: bloodshot.V3, e: bloodshot.V3 }
+@derive(Copy)
+struct Fighter { b: Bones, sword: bloodshot.Transform3D }
+/// Blend two stances; the blade turns on its arc and does not shrink through the middle.
+fn s_mix(a: Stance, b: Stance, t: f32) -> Stance { Stance { b: b_mix(a.b, b.b, t), h: mix3(a.h, b.h, t), d: mix3(a.d, b.d, t).unit(), e: mix3(a.e, b.e, t).unit() } }
+fn world(root: bloodshot.Transform3D, m: bloodshot.Transform3D) -> bloodshot.Transform3D { root.compose(m) }
+/// Hand frame that holds an axis `z` with the fingers running away from the forearm.
+fn hold_at(grip: bloodshot.V3, fore: bloodshot.V3, z: bloodshot.V3) -> bloodshot.Transform3D { let y = fore.sub(z.mul(fore.dot(z))).unit(); let x = y.cross(z); bloodshot.Transform3D { x, y, z, origin: grip.sub(x.mul(0.031)).add(y.mul(0.092)) } }
+fn solve(root: bloodshot.Transform3D, st: Stance) -> Fighter {
+    let p = st.b; let d = st.d.unit(); let y = st.e.mul(-1.0); y = y.sub(d.mul(y.dot(d))).unit(); let sword = bloodshot.Transform3D { x: d, y, z: d.cross(y), origin: st.h }
+    let r = sword.point(v(-0.060, 0.0, 0.0)); let l = sword.point(v(-0.205, 0.002, 0.0)); let one = bloodshot.Transform3D {}; let fr = v(0.2, 1.38, 0.2).sub(r).unit(); let fl = v(0.2, 1.36, -0.2).sub(l).unit(); let hr = hold_at(r, fr, d); let hl = hold_at(l, fl, d.mul(-1.0)); let o = b_solve(one, p)
+    for i in 0..3u64 { p.rh = hr.origin; p.lh = hl.origin; o = b_solve(one, p); hr = hold_at(r, o.m[6].y, d); hl = hold_at(l, o.m[5].y, d.mul(-1.0)) }
+    p.rh = hr.origin; p.lh = hl.origin; o = b_solve(one, p); o.m[14] = hr; o.m[13] = hl
+    for i in 0..15u64 { o.m[i] = world(root, o.m[i]) }; Fighter { b: o, sword: world(root, sword) }
+}
+fn hang_at(top: bloodshot.V3, down: bloodshot.V3, out: bloodshot.V3) -> bloodshot.Transform3D { let y = down.mul(-1.0).unit(); let x = out.sub(y.mul(out.dot(y))).unit(); bloodshot.Transform3D { x, y, z: x.cross(y), origin: top } }
+/// Shoulder guards 0-1 and skirt plates 2-8, hung from the body, pushed by limbs, trailing the movement.
+fn plates(f: Bones, drag: bloodshot.V3) -> [bloodshot.Transform3D; 9] {
+    let o = [bloodshot.Transform3D {}, bloodshot.Transform3D {}, bloodshot.Transform3D {}, bloodshot.Transform3D {}, bloodshot.Transform3D {}, bloodshot.Transform3D {}, bloodshot.Transform3D {}, bloodshot.Transform3D {}, bloodshot.Transform3D {}]; let g = v(0.0, -1.0, 0.0).add(drag)
+    for k in 0..2u64 { let q = if k == 0 { -1.0f32 } else { 1.0f32 }; let c = f.m[1]; let arm = f.m[3 + k].y.mul(-1.0); let out = c.z.mul(q).add(c.y.mul(0.25)); let d = mix3(g.unit(), arm, 0.72).add(out.mul(0.10)).unit(); if d.dot(out) < 0.05 { d = d.add(out.mul(0.05 - d.dot(out))).unit() }; let side = f.m[3 + k].point(v(0.0, 0.0, 0.0)).add(c.z.mul(q*0.070)).add(c.y.mul(0.055)); o[k] = hang_at(side, d, out.sub(d.mul(out.dot(d))).add(c.y.mul(0.3))) }
+    for k in 0..7u64 { let a = [0.36f32, -0.36f32, 1.12f32, -1.12f32, 1.95f32, -1.95f32, 3.1416f32][k]; let h = f.m[0]; let out = h.vector(v(std.f32.cos(a), 0.0, std.f32.sin(a))); let top = h.point(v(0.142*std.f32.cos(a), -0.010, 0.186*std.f32.sin(a))); let d = mix3(g.unit(), h.y.mul(-1.0), 0.45).add(out.mul(0.10)).unit()
+        for s in 0..2u64 { let w = (if a > 3.0 { 1.0f32 } else if (s == 1) == (a > 0.0) { 1.0f32 } else { 0.0f32 }); let t = f.m[7 + s].y.mul(-1.0).add(out.mul(0.20)).unit(); if w > 0.0 && t.dot(out) > d.dot(out) { d = mix3(d, t, w*0.95).unit() } }
+        o[2 + k] = hang_at(top, d, out) }
+    o
+}
+struct Kit { rig: BodyRig, face: LimbId, mask: bloodshot.Material3D, paint: [bloodshot.Material3D; 5], blade: bloodshot.Material3D, eyes: bloodshot.V3 }
+fn draw_fighter(k: Kit, mut s: bloodshot.Scene3D, a: Fighter, b: Fighter, da: bloodshot.V3, db: bloodshot.V3, eyes: f32, whole: bool) {
+    let slots = [0u64, 1u64, 3u64, 4u64, 5u64, 6u64, 7u64, 8u64, 9u64, 10u64, 11u64, 12u64, 2u64, 99u64, 99u64, 99u64, 13u64, 14u64]
+    for i in 0..18u64 { if slots[i] > 20 { continue }; put(k, mut s, i, a.b.m[slots[i]], b.b.m[slots[i]], eyes) }
+    let q = k.face; let x = a.b.m[2]; let y = b.b.m[2]; if whole { s.moving_instance_trs(q.shell, x, y, k.mask.clone()); s.moving_instance_trs(q.accent, x, y, k.paint[1].clone()); s.moving_instance_trs(q.steel, x, y, k.paint[3].clone()) }; s.moving_instance_trs(q.lamp, x, y, bloodshot.Material3D { albedo: v(0.02, 0.01, 0.01), emission: k.eyes.mul(eyes), roughness: 0.1 })
+    put(k, mut s, 13, a.sword, b.sword, 0.0); let p = plates(a.b, da); let q = plates(b.b, db); for i in 0..9u64 { put(k, mut s, if i < 2 { 14u64 } else { 15u64 }, p[i], q[i], 0.0) }
+}
+fn put(k: Kit, mut s: bloodshot.Scene3D, i: u64, a: bloodshot.Transform3D, b: bloodshot.Transform3D, eyes: f32) {
+    let q = k.rig.p[i]; s.moving_instance_trs(q.shell, a, b, if i == 13 { k.blade.clone() } else { k.paint[0].clone() }); s.moving_instance_trs(q.accent, a, b, k.paint[1].clone()); s.moving_instance_trs(q.frame, a, b, k.paint[2].clone()); s.moving_instance_trs(q.steel, a, b, k.paint[3].clone())
+}
+struct Cloths { lacquer: bloodshot.Map3D, silk: bloodshot.Map3D, weave: bloodshot.Map3D, hamon: bloodshot.Map3D, edge: bloodshot.Map3D, wear: bloodshot.Map3D }
+fn cloths(mut g: bloodshot.Geometry3D) -> Cloths fails { bloodshot.Error } {
+    let n = 1024u32; let a = bloodshot.fbm_tile(n, n, 22u32, 6u32, 401u32).smoothstep(0.50, 0.80); let f = bloodshot.fbm_tile(n, n, 180u32, 3u32, 405u32).smoothstep(0.45, 0.8); let rough = bloodshot.Field2D.fill(n, n, 0.16).lerp_field(bloodshot.Field2D.fill(n, n, 0.50), a).lerp_field(bloodshot.Field2D.fill(n, n, 0.34), f)
+    let tint = bloodshot.Field2D.fill(n, n, 1.0).lerp_field(bloodshot.Field2D.fill(n, n, 0.55), a); let h = bloodshot.Field2D.fill(n, n, 0.5); for j in 0..n { for i in 0..n { let k = (j*n + i).to_u64(); h.data[k] = 0.5 + 0.25*std.f32.sin((i + j).to_f32()*0.3927*2.0)*std.f32.sin((i.to_f32() - j.to_f32())*0.3927) + 0.3*(f.data[k] - 0.5) } }
+    // The temper line: a cloudy pale edge that wanders along the blade.
+    let w = 2048u32; let q = 256u32; let c = bloodshot.Color2D.zeros(w, q); let e = bloodshot.Field2D.fill(w, q, 0.1); let u = bloodshot.fbm_tile(w, q, 40u32, 4u32, 411u32); for j in 0..q { for i in 0..w { let k = (j*w + i).to_u64(); let x = i.to_f32()/w.to_f32()*TAU; let line = 0.72 + 0.045*std.f32.sin(x*23.0) + 0.03*std.f32.sin(x*41.0 + 1.0) + 0.10*(u.data[k] - 0.5); let y = j.to_f32()/q.to_f32(); let t = ramp(line - 0.05, line + 0.04, y); let b = mix(0.50, 0.86, t)*(0.94 + 0.12*u.data[k]); c.set(i, j, bloodshot.Rgba2D { r: b, g: b*1.005, b: b*1.02, a: 1.0 }); e.data[k] = mix(0.085, 0.30, t) } }
+    Cloths { lacquer: tint.upload_linear(mut g)?, silk: h.to_normal(1.2, .Repeat).upload_normal16(mut g)?, weave: h.to_normal(2.2, .Repeat).upload_normal16(mut g)?, hamon: c.upload_linear(mut g)?, edge: e.upload_linear(mut g)?, wear: rough.upload_linear(mut g)? }
+}
+fn paint(c: Cloths, iron: bloodshot.V3, silk: bloodshot.V3, wool: bloodshot.V3, gold: bloodshot.V3) -> [bloodshot.Material3D; 5] { [
+    bloodshot.Material3D { albedo: iron, albedo_map: c.lacquer, roughness: 1.0, roughness_map: c.wear, clearcoat: 1.0, coat_roughness: 0.07 }, bloodshot.Material3D { albedo: silk, roughness: 0.50, clearcoat: 0.25, coat_roughness: 0.25 }, bloodshot.Material3D { albedo: wool, normal_map: c.weave, normal_strength: 0.35, roughness: 0.62, clearcoat: 0.20, coat_roughness: 0.30 }, bloodshot.Material3D { albedo: gold, albedo_map: c.lacquer, metallic: 1.0, roughness: 1.0, roughness_map: c.wear }, bloodshot.Material3D { albedo: v(0.0, 0.0, 0.0) }] }
+fn steel(c: Cloths) -> bloodshot.Material3D { bloodshot.Material3D { albedo: v(1.0, 1.0, 1.0), albedo_map: c.hamon, metallic: 1.0, roughness: 1.0, roughness_map: c.edge } }
+fn stance(b: BPose, h: bloodshot.V3, d: bloodshot.V3, e: bloodshot.V3) -> Stance { Stance { b, h, d: d.unit(), e: e.unit() } }
+/// Feet wide, weight low, the sword before the body.
+fn legs(front: f32, back: f32, low: f32, yaw: f32, lean: f32) -> BPose { let b = b_stand(); b.hip = v(0.5*(front - back) - 0.02, 1.02 - low, 0.0); b.hipr = v(yaw, 0.03, 0.0); b.chest = v(yaw*0.55, lean, 0.0); b.head = v(0.0, 0.04, 0.0); b.lf = v(-back, 0.0, -0.17); b.rf = v(front, 0.0, 0.15); b.toe = v(0.75, -0.12, 0.0); b.elbow = v(-0.45, -0.75, 0.60); b }
+fn g_mid() -> Stance { stance(legs(0.34, 0.36, 0.12, 0.12, 0.05), v(0.44, 1.10, 0.02), v(0.80, 0.56, -0.02), v(0.56, -0.80, 0.0)) }
+fn g_high() -> Stance { stance(legs(0.40, 0.34, 0.08, 0.05, -0.04), v(0.10, 1.90, 0.05), v(-0.56, 0.80, 0.18), v(0.80, 0.56, 0.0)) }
+fn g_side() -> Stance { stance(legs(0.30, 0.42, 0.14, -0.35, 0.06), v(0.10, 1.46, 0.30), v(-0.22, 0.95, 0.12), v(0.95, 0.2, 0.0)) }
+fn g_tail() -> Stance { stance(legs(0.46, 0.44, 0.22, -0.55, 0.16), v(-0.12, 0.92, 0.36), v(-0.86, -0.34, 0.24), v(0.3, -0.9, 0.0)) }
+fn lacquer(c: Cloths, tone: bloodshot.V3) -> bloodshot.Material3D { bloodshot.Material3D { albedo: tone, albedo_map: c.lacquer, roughness: 1.0, roughness_map: c.wear, clearcoat: 1.0, coat_roughness: 0.10 } }

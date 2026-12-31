@@ -1,84 +1,160 @@
-# Bloodshot — Improved Native Windows Port
+# Bloodshot for Windows, with a film kit for AI
 
-<div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/anomalyco/bloodshot/dec5773b290b42b55f097c703e7cc4fdd0b55b7e/docs/brand/bloodshot-dark.svg">
-    <img alt="Bloodshot" width="880" src="https://raw.githubusercontent.com/anomalyco/bloodshot/dec5773b290b42b55f097c703e7cc4fdd0b55b7e/docs/brand/bloodshot-light.svg">
-  </picture>
-  <p><strong>AI-first 3D production in Blood. Native Windows GPU rendering.</strong></p>
-</div>
+![Six pictures from the example films: a red car, a dragon on fire, two samurai, two metal robots, a black hole and an open engine](docs/images/showcase.jpg)
 
-A source fork of [Anomaly's Bloodshot](https://github.com/anomalyco/bloodshot) for AI agents and code-first creators who want to **describe a scene in Blood, trace it on a Windows GPU, and check the result against the CPU**. The design prioritizes declarative scene code, reproducible commands, and direct agent control rather than a click-driven interface. The first release focuses on analytic sphere clouds, alpha coverage, procedural fog and keeping unchanged texture data on the GPU between frames.
+**Every picture on this page is code.** No models were downloaded, no camera was used, and nothing here came out of an image generator. An AI coding model wrote the films in [Blood](https://github.com/anomalyco/bloodshot), and a laptop graphics card rendered them.
 
-**[Engineering updates](docs/development-log.md) | [Build on Windows](docs/windows.md) · [Benchmark data](docs/benchmarks.md) · [Contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)**
+This is an independent Windows version of [Anomaly's Bloodshot](https://github.com/anomalyco/bloodshot), the open-source 3D engine for code and AI agents. It adds hardware ray tracing and a denoiser on Windows, five example films with full source, and a skill that teaches your AI how to make films like these.
 
-> **Early development.** Native NVIDIA tracing and reproducible CPU/GPU fixture checks work on the tested Windows laptop. A complete filmmaking suite or Blender replacement is a goal, not a feature claim.
+**[Set it up](#set-it-up) · [Tell an AI to do it](#let-an-ai-set-it-up) · [What is different](#original-and-this-version) · [The film skill](skills/bloodshot-short-films/SKILL.md) · [Measurements](docs/benchmarks.md) · [Roadmap](ROADMAP.md)**
 
-## See the difference
+## Original and this version
 
-| CPU reference | Windows GPU (Vulkan / wgpu) |
-|:---:|:---:|
-| ![CPU frame: tinted ellipsoids and an alpha-cutout card](docs/images/spheres-cpu.png) | ![GPU frame: the same analytic scene](docs/images/spheres-wgpu.png) |
-| ![CPU frame: procedural fog over a planar surface](docs/images/fog-cpu.png) | ![GPU frame: the same density variation and lighting](docs/images/fog-wgpu.png) |
+| | Original Bloodshot | This version |
+|---|---|---|
+| Where it is at home | macOS with Metal. Windows is experimental | Windows with an NVIDIA RTX card |
+| Ray tracing on Windows | On the card, computed in software | On the card's **ray cores**, also for bending bodies and cloth |
+| Car film, one 1080p picture, 24 rays | 23.9 s | **3.3 s** |
+| Sword film, one 1080p picture, 24 rays | 123.9 s, on the processor | **2.6 s** |
+| Denoiser | macOS only | Windows too (Intel Open Image Denoise) |
+| Sphere clouds, fog, layered materials on Windows | Fall back to the processor | On the card |
+| Fix one part of a picture | Whole frame on the Windows card | Only that region, on the card |
+| Live session | Change a value, the scene is built again | Films can keep their meshes. Ask what a pixel shows, list objects by name |
+| 10-bit video on Windows | Processor encoder, from 8-bit frames | Card encoder too, from 16-bit frames |
+| Moving objects | Rotations blurred along straight lines | Optional true curved blur, planted contact points |
+| Example films | Studies and lessons | The same, plus five short films |
+| AI skill | The engine manual | The same manual, plus a skill for the whole film |
 
-These are matched native renders, not concept art. In the first pair only **two RGB channel values** differ by one level out of 255; in the second, just one. In both tests the aim is the same picture on the GPU, not a more dramatic grade. Both [scene files](fixtures/) are included and use no external meshes or textures.
+Timed on one laptop (RTX 5070 Laptop GPU, 8 GB) with the same scenes, the same 24 rays and no denoiser. [How we measured, and where it is not faster](docs/benchmarks.md#original-against-this-version).
 
-## Native Windows port: real before / after
+![The same picture from both versions with the time each needed](docs/images/original-vs-this.jpg)
 
-![Matched native RTX renders: previous and optimized topology loader](docs/images/topology-native-comparison.png)
+The scene language, the camera, the materials, the simulation and most of the engine are Anomaly's work. If you are on a Mac, use the original.
 
-The original rendered PNG pairs in these three scenes are byte-identical. On the four-frame eye take, the experimental loader reduced stored index words by 83.1%, native scene loading by 19.0% and peak working set by 35.5 MiB. This private-kit-derived loader is not included in the public engine; the separate public topology API below is now included. Rendered comparison credits: Hyperreal 3D by Final Phase; idea after a hand transition film by ryles.aep. Photo textures: [Poly Haven](https://polyhaven.com) (CC0). See [image provenance](NOTICES.md).
+## How the pieces fit
 
-![Original synthetic RTX motion comparison: left affine pinches the blur, right rigid TRS preserves curvature](docs/images/rigid-motion-rtx.png)
+```mermaid
+flowchart LR
+  A[Your idea<br>and song] --> B[AI model<br>and film skill]
+  B --> C[Engine: Anomaly<br>plus this version]
+  C --> D[Ray cores<br>and denoiser]
+  D --> E[Pictures]
+  E --> F[Cut, sound,<br>check]
+  E -. look, fix one thing .-> B
+```
 
-**New in the engine:** opt-in `Rig.expose_with_motion(..., ShutterMotion.RigidTrs)` preserves the curved rotational shutter path. The default `Rig.expose` remains affine-compatible. Matched 64x64, 128-spp CPU and RTX grayscale output was byte-identical per mode; 4/4 new VM and native tests and 13/13 legacy native tests passed. This is a rigid-shutter fixture, not full character IK.
+1. **Engine.** This repository holds only the changed files. `tools/materialize.py` joins them with Anomaly's pinned source and checks the result by its hash.
+2. **Ray library.** `tools/build-ray-library.sh` adds ray-core functions to wgpu-native and builds it.
+3. **Denoiser.** Intel's library, loaded when present. It lets you use 24 rays where you would need hundreds.
+4. **Skills.** The [engine manual](skills/bloodshot/SKILL.md) by Anomaly says what exists. The [film skill](skills/bloodshot-short-films/SKILL.md) says how to work: brief, model, move, light, render, cut, check, repeat.
 
-**New in the engine:** opt-in `ContactMesh.bind` and `ContactMesh.expose` fix an authored stationary surface vertex throughout a rigid shutter interval. The original 96x96, 128-spp triangle test produced identical grayscale bytes per mode on CPU and RTX; drift-band brightness 0.44596714 to 0, anchored contact retained. Combined 21/21 selected native tests passed. This is one stationary vertex of an immutable rigid mesh with flat PBR, not multi-contact IK or a physical-distance measurement.
+Parts 2 and 3 are optional. Without them the engine still works, only slower.
 
-**New in the engine:** opt-in `Geometry3D.add_shared_topology` and `Geometry3D.shutter_mesh_shared_topology` reuse exactly equal immutable ordered index words while preserving independent geometry and mesh IDs. In an original synthetic scene the stored index words fell from 18 to 6 (two-thirds fewer); all eight raw CPU/RTX PNGs were byte-identical across old and new storage modes. The combined rigid-motion and topology revision passed 16/16 selected native tests. Existing `add` and `shutter_mesh` retain independent index storage. This measures index storage, not total VRAM or render speed.
+## Let an AI set it up
 
-**New regression coverage:** the original asset-free [curved thin optical surface fixture](src/host/tests/curved_thin_cornea_v2_tests.blood) verifies existing thin transport on CPU and RTX. On a 64x64/64-spp striped target it preserved measured stripe positions and 97.95% edge contrast, with 99.06% lower interior residual than the legacy alpha approximation on RTX. Three tests passed on each backend, nine actual Vulkan traces. This is a material/transport fixture, not a new renderer implementation or a claim that a private eye scene is photorealistic. [Full measurements](docs/benchmarks.md#curved-thin-optical-surface-regression-shipped-test-only).
+Open Claude Code, Codex or another coding model in an empty folder and paste this:
 
-## What changed
+```text
+Set up https://github.com/greenman9909-cmd/Bloodshot-Windows-Port on this PC.
 
-- Analytic sphere rendering on wgpu, including droplet stretch, tint, rotation and alpha-tested interactions with triangle geometry.
-- GPU support for procedural height fog, linear environment filtering and specular antialiasing on the tested paths.
-- Resident texture-atlas reuse with bounded parallel CPU packing. On one four-frame eye sequence it cut total atlas writes **75%**, not total render time: warm time fell from 9.40 s to 9.20 s on average across two candidate runs.
-- The verifier and regression tests distinguish the paths implemented here from unsupported features.
+Clone it, then read AGENTS.md and follow "Set up from nothing" step by step.
+Before every download tell me what it is, where it comes from and how big it is,
+and wait for my OK. Do not change system settings.
 
-## Performance in practice
+You are done when the film "race" has rendered one small picture on my graphics
+card and you have opened that picture and looked at it. Then do docs/fast-path.md
+and tell me the render time before and after.
+```
 
-![Matched CPU/warm GPU timings for hand, eye and stars on RTX 5070 Laptop GPU](docs/brand/benchmark-chart.svg)
+When it works, ask for a film. The more exact the brief, the better the film:
 
-Same Windows laptop, CPU path trace versus warmed NVIDIA RTX 5070 Laptop GPU path trace. Same scene inputs, resolution (1600 × 900) and 48 samples per pixel on both paths.
+```text
+Read skills/bloodshot-short-films/SKILL.md and follow it.
 
-| Still | CPU | Warm GPU | CPU time ÷ GPU time |
-|---|---:|---:|---:|
-| Hand | 8.318 s | 2.540 s | 3.28× |
-| Eye | 24.770 s | 14.866 s | 1.67× |
-| Stars | 12.784 s | 1.814 s | 7.05× |
+Make a 15 second film, 1080p, 30 pictures per second.
+Night, rain, a narrow street with lit shop windows. A dark green coupe stands with
+its engine running. 0-4 s: slow move along the wet body, reflections slide over it.
+4-9 s: it pulls away, the rear drops, spray behind the tyres. 9-15 s: camera low
+beside the front wheel, then it leaves the picture.
+Never: empty background, plastic paint, frozen pictures, floating wheels.
 
-Not a Blender comparison, a Linux-versus-Windows speedup, or a real-time frame-rate claim. A cold Earth test was **slower and noisier** on GPU. The [full notes](docs/benchmarks.md) separate shader startup, warm execution, image differences and video finishing.
+Build the car alone first and show me four sides before you build the street.
+```
 
-## Original Bloodshot agent skill
+More about briefs in [prompt.md](skills/bloodshot-short-films/references/prompt.md). The films on this page were made with Claude Code over many rounds of looking and fixing. One prompt gives you a start, not a finished film.
 
-The [original upstream Bloodshot skill](skills/bloodshot/SKILL.md), reference guides and examples are included unchanged at the engine-compatible upstream pin. Use [the Windows integration guide](skills/README.md) to author and verify films with an agent such as Claude Code.
+## Set it up
 
-## What's in this repository?
+You need Windows 11 or 10 (x64), an NVIDIA RTX card for the fast path, Git, Python 3.9 or newer, LLVM 19 or newer, Visual Studio C++ Build Tools and a Windows SDK. In PowerShell:
 
-The 30 edited engine/test files live under [src](src/). The [upstream](https://github.com/anomalyco/bloodshot/tree/dec5773b290b42b55f097c703e7cc4fdd0b55b7e) submodule pins the unmodified public source. The [materializer](tools/materialize.py) joins the two and verifies the **entire engine Git tree**, not just the changed files, against the tested candidate before adding the two public fixtures. The result is a buildable source checkout, not a Windows binary installer. Blood 0.0.23 is pinned; Windows x64 support was already experimental upstream. This fork extends the rendering paths, not the Blood language itself.
+```powershell
+git clone https://github.com/greenman9909-cmd/Bloodshot-Windows-Port.git
+cd Bloodshot-Windows-Port
+git submodule update --init --depth 1 upstream
+python tools/materialize.py
+cd .work/engine
+.\scripts\windows-setup.ps1 -FfmpegLicense lgpl
+```
 
-No third-party film kit, private scenes, benchmark footage, camera takes, SDK binaries or artist texture packs are bundled. The public fixtures can be built without them.
+Then in Git Bash, in the same folder, render your first picture:
 
-## License and community
+```bash
+source target/win/env.sh
+./scripts/bloodshot build race
+export BLOODSHOT_TRACE=wgpu BLOODSHOT_WGPU_BACKEND=vulkan BLOODSHOT_GPU_INFO=1 BLOODSHOT_SPP=24
+./target/race.exe --stills out --at f851 --size 960x540 --scale 1
+```
 
-**Build something with us.**
+The [Windows guide](docs/windows.md) explains every step. The [fast path guide](docs/fast-path.md) adds the ray cores and the denoiser.
 
-- [Start a discussion](https://github.com/greenman9909-cmd/Bloodshot-Windows-Port/discussions): ideas, workflows and feedback.
-- [Report an issue](https://github.com/greenman9909-cmd/Bloodshot-Windows-Port/issues/new/choose): reproducible failures and benchmarks.
-- [Open a pull request](https://github.com/greenman9909-cmd/Bloodshot-Windows-Port/pulls): bring a tested improvement and show your evidence.
-- [Roadmap](ROADMAP.md): the next technical milestones and what counts as a win.
+## The example films
 
-Forks and pull requests are welcome. Engine code: [MIT](LICENSE), original copyright © 2026 Anomaly. See [notices](NOTICES.md) for third-party components and fork attribution. Independent project, not an official Anomaly or NVIDIA release.
+| | |
+|---|---|
+| ![Red car in a tunnel](docs/images/film-race.jpg) **`race`** Two cars, a wet street, an engine that comes apart | ![Dragon with a burning mane](docs/images/film-dragon.jpg) **`fever`** A dragon and a rock giant sculpted as solid fields |
+| ![Two samurai fighting](docs/images/film-duel.jpg) **`duel`** Lamellar armour, simulated cloth, a sword held by two hands | ![Two metal robots](docs/images/film-robots.jpg) **`night`** Machine bodies, a cape in flight, electric arcs |
+| ![Black hole](docs/images/film-horizon.jpg) **`horizon`** Light bent by a black hole, one custom shader | ![Open engine](docs/images/film-engine.jpg) **`race`**, inside the engine |
 
-The Bloodshot wordmark is displayed from the pinned upstream repository and credited to Anomaly; this is an independent community Windows port. If these Windows rendering tools help your work, you can [support the maintainer on Ko-fi](https://ko-fi.com/maximilian54).
+The sources are in [src/examples/flagship](src/examples/flagship/). Read them, change them, use parts of them. The sounds and songs from our finished videos are not included.
+
+## What is in the film skill
+
+- **[Modelling](skills/bloodshot-short-films/references/modelling.md)**: cars from section curves, bodies built from the skeleton out, armour, creatures, and why things look like toys.
+- **[Motion](skills/bloodshot-short-films/references/motion.md)**: weight, contact, hands that really hold things.
+- **[Fast rendering](skills/bloodshot-short-films/references/fast-rendering.md)**: what made pictures cheaper and what only looked like it would.
+- **[Edit and sound](skills/bloodshot-short-films/references/edit-and-sound.md)**: finding the real beat of a song and moving a finished cut onto it.
+- **[Getting better in rounds](skills/bloodshot-short-films/references/improvement-loop.md)**: the loop with a separate reviewer, including lessons from character work in Blender.
+- **Scripts** for the render queue, contact sheets, cutting, mixing and finding frozen or black pictures.
+
+## Honest limits
+
+- Tested on one laptop. Other cards, AMD and Intel included, are not tested.
+- A picture takes seconds, not milliseconds. This is not real time.
+- 8 GB of card memory is tight for scenes with several full characters.
+- Ray cores need the library you build in the fast path guide. The standard download does not have them.
+- There is no window with buttons. You work with text, or your AI does.
+- We make no speed claim against Blender. We did not run a fair comparison.
+- The films still show their limits: faces, crowds and long acting scenes are not solved here.
+
+## Repository
+
+| Folder | Contents |
+|---|---|
+| `src/` | changed engine files, tests and the five films |
+| `overlay/` | changed scripts and setup files, and the ray library patch |
+| `upstream/` | Anomaly's original source, pinned, unchanged |
+| `skills/` | the original engine manual and the film skill |
+| `tools/` | join and verify the source, build the ray library |
+| `docs/` | setup, measurements, development log |
+
+Earlier work on this port, with matched picture pairs and test numbers, is in the [benchmark notes](docs/benchmarks.md) and the [development log](docs/development-log.md).
+
+## Join in
+
+[Discussions](https://github.com/greenman9909-cmd/Bloodshot-Windows-Port/discussions) for ideas and films you made. [Issues](https://github.com/greenman9909-cmd/Bloodshot-Windows-Port/issues/new/choose) for faults and benchmarks, results from other cards most of all. [Pull requests](https://github.com/greenman9909-cmd/Bloodshot-Windows-Port/pulls) with a test or a before and after picture. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+If this helps your work, you can [support the maintainer on Ko-fi](https://ko-fi.com/maximilian54).
+
+## Credit and license
+
+Bloodshot and the Blood scene interface are © 2026 Anomaly, released under the [MIT license](LICENSE). The changes, films and film skill here are offered under the same terms. [Notices](NOTICES.md) lists third-party parts. This is an independent project, not a release by Anomaly, NVIDIA or Intel.

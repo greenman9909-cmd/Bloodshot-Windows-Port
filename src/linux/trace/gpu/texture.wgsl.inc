@@ -340,7 +340,7 @@ fn surface(h:Hit,r:Ray,time:f32,width:f32,frame:mat3x3f,raster:bool,allowPom:boo
                     // Toksvig variance-to-roughness from mipmapped (non-renormalized) tangent normals.
                     // RG16 slope maps store Z=1 (length >= 1), so they stay untouched.
                     let nlen=length(b0);
-                    if(m.maps.y>0. && m.ext.x>0.) {
+                    if(m.maps.y>0. && hasWiden && m.ext.x>0.) {
                         roughVar=normalVariance(nlen,m.detail.y,m.ext.x);hasRoughVar=true;
                         if(!(m.scatter.w>0.)){coatRoughVar=roughVar;hasCoatRoughVar=true;}
                     } else if(m.maps.y>0. && nlen>.05 && nlen<.999) {
@@ -368,7 +368,7 @@ fn surface(h:Hit,r:Ray,time:f32,width:f32,frame:mat3x3f,raster:bool,allowPom:boo
                     let coatStr=select(1.,m.surface.w,inst);
                     let c0=2.*sample-1.;
                     let cnlen=length(c0);
-                    if(m.scatter.w>0. && m.ext.x>0.) {
+                    if(m.scatter.w>0. && hasWiden && m.ext.x>0.) {
                         coatRoughVar=normalVariance(cnlen,coatStr,m.ext.x);hasCoatRoughVar=true;
                     } else if(m.scatter.w>0. && cnlen>.05 && cnlen<.999) {
                         let cs2=(1.-cnlen)/cnlen;
@@ -391,11 +391,11 @@ fn surface(h:Hit,r:Ray,time:f32,width:f32,frame:mat3x3f,raster:bool,allowPom:boo
     if(hasFiber && m.finish.w==0. && m.cone.w==6.) {return strand(s,surf,-r.d,time);}
     let baseCoatRough=s.coatRough;
     if(hasMaps && hasRoughVar) {
-        if(m.ext.x>0.){s.rough=widenRough(s.rough,roughVar);}
+        if(hasWiden && m.ext.x>0.){s.rough=widenRough(s.rough,roughVar);}
         else{s.rough=sqrt(saturate(s.rough*s.rough+roughVar));}
     }
     if(hasMaps && hasCoatRoughVar) {
-        if(m.ext.x>0.){
+        if(hasWiden && m.ext.x>0.){
             s.coatRough=widenRough(s.coatRough,coatRoughVar);
             if(!(m.scatter.w>0.)){s.coatWiden=sq(sq(s.coatRough))-sq(sq(baseCoatRough));}
         }else{s.coatRough=sqrt(saturate(s.coatRough*s.coatRough+coatRoughVar));}
@@ -404,6 +404,7 @@ fn surface(h:Hit,r:Ray,time:f32,width:f32,frame:mat3x3f,raster:bool,allowPom:boo
         let spent=mix(st.y,vertexAt(a+delta).b.w,time);
         charSurface(&s,leaf,spent);
     }
+    var peel=vec3f(0);
     if(hasDetail) {
         if(m.finish.y>0. || m.detail.w>0.) {
             var pitch=width;
@@ -427,6 +428,8 @@ fn surface(h:Hit,r:Ray,time:f32,width:f32,frame:mat3x3f,raster:bool,allowPom:boo
                     let wm=footprint(coord,u,v,edge,other,r.d,m.detail.x,width,frame);
                     bump+=weave(&s,i32(m.cone.w+.5),coord,m.detail.x,wm,m.finish.y);
                 }
+            } else if(lacquered(m)) {
+                peel=orangePeel(m,source,pitch,&s);bump+=flakes(m,source,pitch,&s);
             } else {bump+=grain(m,source,pitch,&s,domain);}
         }
         if(m.z.w>0. || m.x.w>0.) {
@@ -446,7 +449,7 @@ fn surface(h:Hit,r:Ray,time:f32,width:f32,frame:mat3x3f,raster:bool,allowPom:boo
                 bump*=1.-pool;
                 if(!(m.scatter.w>0.)) {
                     s.coatRough=mix(s.coatRough,baseCoatRough,pool);
-                    if(s.coatWiden>0.){s.coatWiden=min(s.coatWiden,max(0.,sq(sq(s.coatRough))-sq(sq(baseCoatRough))));}
+                    if(hasWiden && s.coatWiden>0.){s.coatWiden=min(s.coatWiden,max(0.,sq(sq(s.coatRough))-sq(sq(baseCoatRough))));}
                 }
             }
         }
@@ -460,7 +463,7 @@ fn surface(h:Hit,r:Ray,time:f32,width:f32,frame:mat3x3f,raster:bool,allowPom:boo
         let cs=dot(coatBump,view);
         if(cs<0.) {coatBump*=min(1.,.8*dot(n,view)/(-cs));}
         s.coatAxes=tangent(unit(n+coatBump),f[0],f[1]);
-    } else {s.coatAxes=s.axes;}
+    } else if(hasDetail && lacquered(m)) {s.coatAxes=tangent(unit(n+peel),f[0],f[1]);} else {s.coatAxes=s.axes;}
     s.base=saturate(s.base);
     return s;
 }

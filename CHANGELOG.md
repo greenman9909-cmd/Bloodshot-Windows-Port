@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-31: ray cores, denoiser, five films and the film skill
+
+**Rendering on Windows**
+
+- Hardware ray queries on RTX cards through an extended wgpu-native library, also for meshes that bend during the shutter. Switch: `BLOODSHOT_TRACE_WALK=rays`. Without the library the engine keeps its software walk.
+- Faster software walk that visits the nearest box first. The old fixed order is still there for checks (`BLOODSHOT_TRACE_WALK=rope`).
+- Intel Open Image Denoise on Windows. Switch: `BLOODSHOT_DENOISE=oidn`.
+- Region renders, holdouts and layered lacquer on the card.
+- PNG files are written by several processor threads.
+
+**Working with a film**
+
+- `run_tunable_cli` keeps meshes and textures while values change in a live session.
+- Session commands `pick`, `objects` and `help`; render a region by object name. `scripts/live.sh` keeps a session open between separate commands, which suits an AI.
+- The graphics card's encoder also writes 10-bit HEVC and AV1. Deep canvases send 16-bit frames to the encoder on Windows.
+
+**Films and guides**
+
+- Sources of five example films: `race`, `duel`, `night`, `fever`, `horizon`.
+- New skill `skills/bloodshot-short-films` with guides, scripts and a reviewer prompt.
+- `AGENTS.md`, so any coding model can set this up. New README and fast path guide.
+
 ## Curved thin optical surface regression
 
 - Added an original asset-free native test for open curved thin transmission, stripe alignment, energy conservation, and seed repeatability. CPU and RTX passed 3/3 tests each; nine actual Vulkan traces. No engine implementation or default changes.

@@ -1,0 +1,187 @@
+/// One athletic machine body, 2.1 m, built like anatomy: mechanics inside, muscle-shaped armour cut into thin panels outside. Limbs hang along -Y, +X is the front, outside is +Z.
+namespace bloodshot.night
+
+const B_UP: f32 = 0.335
+const B_FORE: f32 = 0.300
+const B_THIGH: f32 = 0.505
+const B_SHIN: f32 = 0.500
+@derive(Copy)
+struct Bump { a: f32, y: f32, ra: f32, ry: f32, h: f32 }
+fn bump(a: f32, y: f32, ra: f32, ry: f32, h: f32) -> Bump { Bump { a, y, ra, ry, h } }
+/// A muscle form: rings, swellings on them, and which side of the body it is for.
+struct Form { r: Vec<Ring>, b: Vec<Bump>, s: f32 }
+fn skin_at(f: Form, a: f32, y: f32, off: f32) -> bloodshot.V3 {
+    let c = ring_at(f.r, y); let p = on_hull(f.r, a, y); let d = p.sub(v(c.x, y, 0.0)).unit(); let k = off
+    for b in f.b { let da = a - b.a; da = da - 6.2831853*std.f32.floor((da + 3.14159265)/6.2831853); let u = da/b.ra; let w = (y - b.y)/b.ry; k = k + b.h*std.f32.exp(-(u*u + w*w)) }
+    let q = p.add(d.mul(k)); v(q.x, q.y, q.z*f.s)
+}
+/// Sample places over a panel: tight at the chamfers and at both lips of every groove.
+fn marks(n: u64, edge: f32, cuts: [f32], w: f32) -> Vec<f32> {
+    let o: Vec<f32> = [0.0, edge*0.5, edge, 1.0 - edge, 1.0 - edge*0.5, 1.0]; for i in 1..n { o.push(mix(edge, 1.0 - edge, i.to_f32()/n.to_f32())) }
+    for g in cuts { o.push(g - w); o.push(g - w*0.45); o.push(g + w*0.45); o.push(g + w) }
+    for i in 1..o.len() { let j = i; while j > 0 && o[j - 1] > o[j] { let t = o[j]; o[j] = o[j - 1]; o[j - 1] = t; j = j - 1 } }
+    let q: Vec<f32> = [0.0]; for x in o { if x > q[q.len() - 1] + 0.0008 && x <= 1.0 { q.push(x) } }; q
+}
+fn groove(u: f32, cuts: [f32], w: f32) -> f32 { let k = 0.0f32; for g in cuts { let d = std.f32.abs(u - g); if d < w { k = std.f32.max(k, clamp((w - d)/(w*0.55), 0.0, 1.0)) } }; k }
+/// One machined panel between four corners given as (angle, height): low-front, low-back, high-back, high-front. `cu`, `cw` are the seams cut into it.
+fn panel(mut m: bloodshot.Mesh3D, f: Form, c: [[f32; 2]; 4], lift: f32, cu: [f32], cw: [f32]) {
+    let p = [skin_at(f, c[0][0], c[0][1], 0.0), skin_at(f, c[1][0], c[1][1], 0.0), skin_at(f, c[2][0], c[2][1], 0.0), skin_at(f, c[3][0], c[3][1], 0.0)]
+    let wide = std.f32.max(p[0].distance(p[1]), p[3].distance(p[2])) + 0.002; let tall = std.f32.max(p[0].distance(p[3]), p[1].distance(p[2])) + 0.002
+    let eu = clamp(0.0042/wide, 0.004, 0.4); let ew = clamp(0.0042/tall, 0.004, 0.4); let gu = 0.0026/wide; let gw = 0.0026/tall; let us = marks(12, eu, cu, gu); let ws = marks(12, ew, cw, gw); let nu = us.len(); let nw = ws.len(); let pts: Vec<bloodshot.V3> = []
+    for j in 0..nw { for i in 0..nu {
+        let u = us[i]; let w = ws[j]; let a = mix(mix(c[0][0], c[1][0], u), mix(c[3][0], c[2][0], u), w); let y = mix(mix(c[0][1], c[1][1], u), mix(c[3][1], c[2][1], u), w)
+        let rim = std.f32.min(clamp(std.f32.min(u, 1.0 - u)/eu, 0.0, 1.0), clamp(std.f32.min(w, 1.0 - w)/ew, 0.0, 1.0)); let k = lift*(0.12 + 0.88*rim)*(1.0 - 0.55*std.f32.max(groove(u, cu, gu), groove(w, cw, gw)))
+        pts.push(skin_at(f, a, y, k)) } }
+    let base = m.positions.len().to_u32()
+    for j in 0..nw { for i in 0..nu {
+        let i0 = if i == 0 { 0u64 } else { i - 1 }; let i1 = if i + 1 == nu { i } else { i + 1 }; let j0 = if j == 0 { 0u64 } else { j - 1 }; let j1 = if j + 1 == nw { j } else { j + 1 }
+        m.positions.push(pts[j*nu + i]); m.normals.push(pts[j1*nu + i].sub(pts[j0*nu + i]).cross(pts[j*nu + i1].sub(pts[j*nu + i0])).unit().mul(f.s)); m.uvs.push(uv(pts[j*nu + i].z*1.9 + c[0][0]*0.37, pts[j*nu + i].y*1.9 + pts[j*nu + i].x*0.7)) } }
+    let w = nu.to_u32(); for j in 0..(nw - 1) { for i in 0..(nu - 1) { let k = base + (j*nu + i).to_u32(); if f.s > 0.0 { for q in [k, k + w, k + 1u32, k + 1u32, k + w, k + w + 1u32] { m.indices.push(q) } } else { for q in [k, k + 1u32, k + w, k + 1u32, k + w + 1u32, k + w] { m.indices.push(q) } } } }
+}
+/// The dark machine under the armour: the same form drawn in, ringed like bellows.
+fn inner(mut m: bloodshot.Mesh3D, f: Form, y0: f32, y1: f32, deep: f32) {
+    let base = m.positions.len().to_u32(); let nj = 48u64; let ni = 40u64; let pts: Vec<bloodshot.V3> = []
+    for j in 0..(nj + 1) { for i in 0..(ni + 1) { let y = mix(y0, y1, j.to_f32()/nj.to_f32()); pts.push(skin_at(f, i.to_f32()/ni.to_f32()*6.2831853, y, -deep + (if j % 4 < 2 { 0.0f32 } else { 0.0035f32 }))) } }
+    for j in 0..(nj + 1) { for i in 0..(ni + 1) { let k = j*(ni + 1) + i; let j0 = if j == 0 { 0u64 } else { j - 1 }; let j1 = if j == nj { j } else { j + 1 }; let i0 = if i == 0 { ni - 1 } else { i - 1 }; let i1 = if i == ni { 1u64 } else { i + 1 }
+        m.positions.push(pts[k]); m.normals.push(pts[j1*(ni + 1) + i].sub(pts[j0*(ni + 1) + i]).cross(pts[j*(ni + 1) + i1].sub(pts[j*(ni + 1) + i0])).unit().mul(f.s)); m.uvs.push(uv(i.to_f32()*0.05, j.to_f32()*0.04)) } }
+    let w = (ni + 1).to_u32(); for j in 0..nj { for i in 0..ni { let k = base + (j*(ni + 1) + i).to_u32(); for q in (if f.s > 0.0 { [k, k + w, k + 1u32, k + 1u32, k + w, k + w + 1u32] } else { [k, k + 1u32, k + w, k + 1u32, k + w + 1u32, k + w] }) { m.indices.push(q) } } }
+}
+fn stud(mut m: bloodshot.Mesh3D, f: Form, a: f32, y: f32, r: f32, up: f32) { m.push_tube(skin_at(f, a, y, up - 0.004), skin_at(f, a, y, up + 0.0022), bloodshot.TubeOptions { r0: r, r1: r*0.82, segments: 6, cap: true }) }
+/// A hose that lies on the form from one place to another.
+fn hose(mut m: bloodshot.Mesh3D, f: Form, a0: f32, y0: f32, a1: f32, y1: f32, off: f32, r: f32) {
+    let last = skin_at(f, a0, y0, off); for i in 1..13u64 { let t = i.to_f32()/12.0; let e = t*t*(3.0 - 2.0*t); let q = skin_at(f, mix(a0, a1, e), mix(y0, y1, t), off + 0.006*std.f32.sin(t*3.14)); m.push_tube(last, q, bloodshot.TubeOptions { r0: r, r1: r, segments: 12, cap: true }); last = q }
+}
+struct Limb { shell: bloodshot.Mesh3D, accent: bloodshot.Mesh3D, frame: bloodshot.Mesh3D, steel: bloodshot.Mesh3D, lamp: bloodshot.Mesh3D }
+fn bare() -> Limb { Limb { shell: bloodshot.Mesh3D {}, accent: bloodshot.Mesh3D {}, frame: bloodshot.Mesh3D {}, steel: bloodshot.Mesh3D {}, lamp: bloodshot.Mesh3D {} } }
+
+fn thigh_form(s: f32) -> Form { Form { s, r: [ring(-0.505, 0.0, 0.050, 0.052, 2.2), ring(-0.44, 0.004, 0.062, 0.062, 2.3), ring(-0.32, 0.006, 0.077, 0.071, 2.3), ring(-0.18, 0.008, 0.092, 0.084, 2.3), ring(-0.05, 0.0, 0.094, 0.088, 2.3), ring(0.06, 0.0, 0.070, 0.064, 2.2)], b: [bump(0.45, -0.19, 0.65, 0.13, 0.017), bump(-0.75, -0.36, 0.40, 0.060, 0.013), bump(0.80, -0.385, 0.35, 0.045, 0.010), bump(1.35, -0.17, 0.5, 0.15, 0.010), bump(3.0, -0.20, 0.7, 0.13, 0.017)] } }
+fn b_thigh(s: f32) -> Limb {
+    let p = bare(); let f = thigh_form(s); inner(mut p.frame, f, -0.49, 0.05, 0.015)
+    panel(mut p.shell, f, [[-0.62, -0.335], [0.02, -0.400], [0.16, -0.035], [-0.52, -0.085]], 0.010, [], [0.30, 0.72]); panel(mut p.shell, f, [[0.08, -0.405], [0.78, -0.325], [0.98, 0.010], [0.22, -0.030]], 0.012, [0.52], [0.62])
+    panel(mut p.accent, f, [[0.86, -0.315], [1.52, -0.350], [1.66, 0.030], [1.06, 0.015]], 0.009, [], [0.16, 0.24, 0.80]); panel(mut p.shell, f, [[1.60, -0.300], [2.22, -0.260], [2.25, 0.010], [1.74, 0.030]], 0.012, [], [0.45])
+    panel(mut p.shell, f, [[2.36, -0.385], [3.02, -0.400], [3.05, -0.075], [2.32, -0.045]], 0.010, [], [0.22, 0.58]); panel(mut p.shell, f, [[3.12, -0.400], [3.86, -0.365], [3.86, -0.110], [3.15, -0.075]], 0.010, [0.5], [0.34]); panel(mut p.shell, f, [[4.10, -0.330], [4.95, -0.300], [5.02, -0.130], [4.12, -0.115]], 0.008, [], [0.5])
+    panel(mut p.shell, f, [[-0.82, -0.440], [0.0, -0.470], [-0.06, -0.415], [-0.74, -0.350]], 0.011, [], []); panel(mut p.shell, f, [[0.06, -0.470], [0.92, -0.430], [0.84, -0.345], [0.02, -0.415]], 0.011, [], [])
+    for k in 0..3u64 { hose(mut p.steel, f, 2.27 + 0.02*k.to_f32(), -0.03, 1.75 + 0.22*k.to_f32(), -0.47, -0.004, 0.0048) }; hose(mut p.frame, f, 3.98, -0.07, 3.55, -0.48, -0.002, 0.0085); hose(mut p.frame, f, -0.95, -0.10, -1.15, -0.47, -0.002, 0.0085)
+    for q in [[-0.55f32, -0.30f32], [-0.46f32, -0.105f32], [0.90f32, 0.0f32], [0.72f32, -0.31f32], [1.12f32, 0.0f32], [1.46f32, -0.33f32], [2.15f32, -0.25f32], [2.42f32, -0.06f32], [2.95f32, -0.385f32]] { stud(mut p.steel, f, q[0], q[1], 0.0042, 0.0105) }
+    hinge(mut p.steel, v(0.0, -B_THIGH, 0.0), 0.047, 0.056); hinge(mut p.frame, v(0.0, -B_THIGH, 0.0), 0.030, 0.064); p
+}
+fn shin_form(s: f32) -> Form { Form { s, r: [ring(-0.50, 0.0, 0.036, 0.038, 2.3), ring(-0.42, 0.0, 0.040, 0.038, 2.3), ring(-0.30, -0.002, 0.052, 0.047, 2.3), ring(-0.16, -0.004, 0.064, 0.060, 2.3), ring(-0.06, 0.0, 0.058, 0.058, 2.3), ring(0.03, 0.0, 0.040, 0.042, 2.2)], b: [bump(2.75, -0.135, 0.65, 0.085, 0.030), bump(3.70, -0.150, 0.60, 0.090, 0.026), bump(0.0, -0.21, 0.28, 0.19, 0.012), bump(1.3, -0.14, 0.5, 0.10, 0.007)] } }
+fn b_shin(s: f32) -> Limb {
+    let p = bare(); let f = shin_form(s); inner(mut p.frame, f, -0.48, 0.02, 0.012)
+    panel(mut p.shell, f, [[-0.46, -0.435], [0.0, -0.450], [0.0, -0.070], [-0.66, -0.085]], 0.012, [], [0.20, 0.66]); panel(mut p.shell, f, [[0.0, -0.450], [0.46, -0.435], [0.66, -0.085], [0.0, -0.070]], 0.012, [], [0.20, 0.66])
+    panel(mut p.accent, f, [[0.58, -0.400], [1.10, -0.330], [1.52, -0.060], [0.78, -0.075]], 0.009, [], [0.30, 0.38]); panel(mut p.shell, f, [[1.26, -0.300], [2.10, -0.265], [2.20, -0.035], [1.62, -0.050]], 0.010, [], [0.55])
+    panel(mut p.shell, f, [[2.22, -0.290], [3.06, -0.330], [3.08, -0.040], [2.30, -0.030]], 0.011, [0.45], [0.30]); panel(mut p.shell, f, [[3.16, -0.330], [4.02, -0.300], [3.96, -0.040], [3.18, -0.040]], 0.011, [0.55], [0.30]); panel(mut p.shell, f, [[4.18, -0.330], [5.45, -0.380], [5.36, -0.070], [4.10, -0.045]], 0.009, [], [0.42, 0.50])
+    // The tendon ram behind the ankle and two tension rods.
+    p.frame.push_tube(v(-0.060, -0.27, 0.0), v(-0.050, -0.39, 0.0), rod(0.0135, 20)); p.steel.push_tube(v(-0.050, -0.38, 0.0), v(-0.042, -0.50, 0.0), rod(0.0080, 20)); for q in 0..2u64 { let z = if q == 0 { 0.020f32 } else { -0.020f32 }; p.steel.push_tube(v(-0.050, -0.26, z), v(-0.036, -0.49, z*1.2), rod(0.0036, 10)) }
+    // Knee cap in three overlapping blades.
+    let k = Form { s, r: [ring(-0.075, 0.012, 0.030, 0.034, 2.2), ring(-0.03, 0.018, 0.050, 0.046, 2.3), ring(0.03, 0.018, 0.050, 0.046, 2.3), ring(0.075, 0.010, 0.032, 0.036, 2.2)], b: [] }
+    panel(mut p.shell, k, [[-0.70, -0.060], [0.70, -0.060], [0.95, -0.014], [-0.95, -0.014]], 0.012, [], []); panel(mut p.shell, k, [[-1.0, -0.010], [1.0, -0.010], [0.92, 0.036], [-0.92, 0.036]], 0.015, [0.5], []); panel(mut p.shell, k, [[-0.86, 0.040], [0.86, 0.040], [0.55, 0.070], [-0.55, 0.070]], 0.011, [], [])
+    for q in [[-0.40f32, -0.415f32], [0.40f32, -0.415f32], [-0.58f32, -0.10f32], [0.58f32, -0.10f32], [1.42f32, -0.075f32], [2.05f32, -0.05f32], [2.95f32, -0.32f32], [3.90f32, -0.055f32]] { stud(mut p.steel, f, q[0], q[1], 0.0040, 0.011) }
+    hose(mut p.steel, f, 1.18, -0.06, 0.95, -0.47, -0.003, 0.0045); hinge(mut p.steel, v(0.0, -B_SHIN, 0.0), 0.034, 0.046); hinge(mut p.steel, v(0.0, 0.0, 0.0), 0.036, 0.062); p
+}
+/// Origin at the ankle, sole 0.092 below. Built lying down, then turned so its length runs along +X.
+fn b_foot(s: f32) -> Limb {
+    let p = bare(); let f = Form { s: -s, r: [ring(-0.095, -0.052, 0.022, 0.030, 2.6), ring(-0.055, -0.045, 0.040, 0.038, 2.6), ring(0.01, -0.045, 0.046, 0.040, 2.6), ring(0.09, -0.062, 0.030, 0.048, 2.8), ring(0.155, -0.072, 0.019, 0.046, 2.8), ring(0.215, -0.078, 0.011, 0.032, 2.6)], b: [] }; let q = bare()
+    inner(mut q.frame, f, -0.092, 0.210, 0.004); panel(mut q.shell, f, [[-1.25, -0.088], [1.25, -0.088], [1.35, -0.030], [-1.35, -0.030]], 0.009, [0.5], []); panel(mut q.shell, f, [[-1.2, 0.028], [1.2, 0.028], [1.15, 0.082], [-1.15, 0.082]], 0.009, [0.5], []); panel(mut q.shell, f, [[-1.2, 0.087], [1.2, 0.087], [1.2, 0.128], [-1.2, 0.128]], 0.0085, [0.28, 0.72], []); panel(mut q.shell, f, [[-1.2, 0.133], [-0.02, 0.133], [-0.02, 0.206], [-1.1, 0.200]], 0.008, [], [0.35]); panel(mut q.shell, f, [[0.06, 0.133], [1.2, 0.133], [1.1, 0.196], [0.06, 0.204]], 0.008, [0.5], [0.35]); panel(mut q.accent, f, [[1.36, 0.030], [1.75, 0.030], [1.70, 0.120], [1.30, 0.120]], 0.006, [], [])
+    let m = bloodshot.Transform3D { x: v(0.0, 1.0, 0.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 0.0, -1.0), origin: v(0.0, 0.0, 0.0) }; p.shell.push_mesh(q.shell, m); p.frame.push_mesh(q.frame, m); p.accent.push_mesh(q.accent, m)
+    p.frame.push_beveled_box(v(0.27, 0.014, 0.078), 0.005, 2, at(v(0.052, -0.085, 0.0))); for k in 0..2u64 { let z = if k == 0 { 0.030f32 } else { -0.030f32 }; p.steel.push_tube(v(0.0, -0.01, z), v(0.075, -0.040, z), rod(0.006, 14)); p.steel.push_tube(v(-0.012, 0.0, z), v(-0.065, -0.045, z*0.8), rod(0.006, 14)) }; p
+}
+fn b_pelvis() -> Limb {
+    let p = bare(); let f = Form { s: 1.0, r: [ring(-0.135, 0.0, 0.045, 0.050, 2.4), ring(-0.07, 0.0, 0.082, 0.098, 2.5), ring(0.0, 0.0, 0.098, 0.140, 2.6), ring(0.07, 0.0, 0.092, 0.138, 2.6), ring(0.12, 0.0, 0.075, 0.112, 2.5)], b: [bump(2.55, -0.02, 0.5, 0.07, 0.020), bump(3.73, -0.02, 0.5, 0.07, 0.020)] }
+    inner(mut p.frame, f, -0.13, 0.12, 0.012); for k in 0..2u64 { let g = Form { s: if k == 0 { 1.0f32 } else { -1.0f32 }, r: f.r.clone(), b: f.b.clone() }
+        panel(mut p.shell, g, [[0.03, -0.120], [0.50, -0.085], [0.72, 0.020], [0.03, 0.010]], 0.012, [], [0.55]); panel(mut p.shell, g, [[0.03, 0.018], [0.74, 0.030], [0.92, 0.088], [0.03, 0.074]], 0.016, [0.62], []); panel(mut p.accent, g, [[0.88, 0.020], [1.62, 0.028], [1.80, 0.108], [1.04, 0.092]], 0.014, [], [0.5]); panel(mut p.shell, g, [[1.75, 0.016], [2.55, 0.010], [2.60, 0.094], [1.90, 0.108]], 0.012, [], [0.4]); panel(mut p.shell, g, [[2.20, -0.082], [3.08, -0.105], [3.10, 0.006], [2.24, 0.004]], 0.012, [], [0.35]); panel(mut p.shell, g, [[2.68, 0.012], [3.11, 0.012], [3.11, 0.090], [2.70, 0.092]], 0.010, [], [])
+        hinge(mut p.steel, v(0.0, -0.035, 0.108*g.s), 0.044, 0.040); for q in [[0.10f32, 0.045f32], [0.60f32, 0.050f32], [1.12f32, 0.080f32], [1.62f32, 0.090f32], [2.45f32, 0.080f32], [2.30f32, -0.015f32]] { stud(mut p.steel, g, q[0], q[1], 0.0045, 0.0145) } }
+    p
+}
+fn torso_form(s: f32, open: bool) -> Form { Form { s, r: [ring(-0.02, 0.0, 0.068, 0.100, 2.4), ring(0.08, 0.0, 0.074, 0.112, 2.5), ring(0.18, 0.004, 0.094, 0.140, 2.5), ring(0.30, 0.006, 0.112, 0.178, 2.6), ring(0.40, 0.0, 0.108, 0.188, 2.6), ring(0.48, -0.010, 0.082, 0.140, 2.5), ring(0.54, -0.014, 0.052, 0.062, 2.3)], b: [bump(0.58, 0.350, 0.42, 0.065, 0.030), bump(-0.58, 0.350, 0.42, 0.065, 0.030), bump(1.65, 0.28, 0.40, 0.10, 0.012), bump(-1.65, 0.28, 0.40, 0.10, 0.012), bump(2.55, 0.37, 0.42, 0.085, 0.020), bump(-2.55, 0.37, 0.42, 0.085, 0.020), bump(0.0, 0.14, 0.7, 0.10, if open { -0.030f32 } else { 0.006f32 })] } }
+/// `open` is OMEGA: no belly armour, a spine, hoses and a dim furnace between blade ribs.
+fn b_torso(open: bool) -> Limb {
+    let p = bare()
+    let c = torso_form(1.0, open); inner(mut p.frame, c, if open { 0.24f32 } else { -0.02f32 }, 0.535, 0.016)
+    for k in 0..2u64 { let f = torso_form(if k == 0 { 1.0f32 } else { -1.0f32 }, open)
+        // Breast: three long blades swept from the breastbone up to the shoulder.
+        panel(mut p.shell, f, [[0.035, 0.250], [0.60, 0.275], [0.86, 0.352], [0.035, 0.318]], 0.014, [0.55], []); panel(mut p.shell, f, [[0.035, 0.324], [0.88, 0.358], [1.16, 0.424], [0.035, 0.388]], 0.017, [0.36, 0.74], []); panel(mut p.shell, f, [[0.035, 0.394], [1.14, 0.430], [1.05, 0.486], [0.20, 0.476]], 0.013, [0.60], [])
+        panel(mut p.accent, f, [[0.70, 0.268], [1.18, 0.286], [1.38, 0.366], [0.98, 0.352]], 0.010, [], []); panel(mut p.shell, f, [[1.30, 0.200], [2.00, 0.220], [2.05, 0.352], [1.50, 0.366]], 0.011, [], [0.33, 0.66])
+        panel(mut p.shell, f, [[2.12, 0.225], [3.05, 0.200], [3.06, 0.330], [2.16, 0.350]], 0.012, [0.5], [0.4]); panel(mut p.shell, f, [[2.10, 0.358], [3.05, 0.338], [3.04, 0.476], [2.05, 0.468]], 0.014, [0.36], [0.55]); panel(mut p.shell, f, [[1.35, 0.440], [1.95, 0.440], [2.00, 0.496], [1.20, 0.496]], 0.010, [], [])
+        if open { // Ribs: five blades a side, each hooked forward, free at the tip.
+            for i in 0..5u64 { let y = 0.045 + 0.043*i.to_f32(); let tip = 0.42 + 0.075*(4 - i).to_f32(); panel(mut p.shell, f, [[tip, y - 0.004], [2.35, y + 0.022], [2.35, y + 0.046], [tip + 0.05, y + 0.012]], 0.010, [0.45], []) }
+            for i in 0..5u64 { hose(mut p.frame, f, 0.10 + 0.13*i.to_f32(), 0.250, 0.16 + 0.17*i.to_f32(), -0.03, -0.006 - 0.004*(i % 2).to_f32(), 0.0060 + 0.0016*(i % 3).to_f32()); hose(mut p.steel, f, 0.16 + 0.13*i.to_f32(), 0.245, 0.24 + 0.15*i.to_f32(), -0.03, -0.012, 0.0032) }
+        } else { // Belly: four rows of narrow plates that slide over each other.
+            for i in 0..4u64 { let y = 0.000 + 0.060*i.to_f32(); let w = 0.62 + 0.05*i.to_f32(); if i == 2 { panel(mut p.accent, f, [[0.035, y], [w, y + 0.008], [w + 0.03, y + 0.062], [0.035, y + 0.054]], 0.010, [0.55], []) } else { panel(mut p.shell, f, [[0.035, y], [w, y + 0.008], [w + 0.03, y + 0.062], [0.035, y + 0.054]], 0.011, [0.55], []) }; panel(mut p.shell, f, [[w + 0.07, y + 0.010], [1.55, y + 0.018], [1.62, y + 0.072], [w + 0.10, y + 0.064]], 0.009, [], []) }
+            panel(mut p.shell, f, [[1.72, 0.000], [3.05, -0.004], [3.05, 0.090], [1.76, 0.094]], 0.010, [0.35], [0.5]); panel(mut p.shell, f, [[1.78, 0.100], [3.05, 0.096], [3.05, 0.192], [2.05, 0.205]], 0.010, [0.35], [0.5]) }
+        panel(mut p.shell, f, [[0.62, 0.484], [2.45, 0.476], [2.35, 0.522], [0.80, 0.526]], 0.013, [0.5], []); p.frame.push_mesh(bloodshot.Mesh3D.sphere(0.058, 3), at(v(-0.005, 0.425, 0.232*f.s))); p.shell.push_tube(v(0.050, 0.478, 0.050*f.s), v(0.020, 0.490, 0.225*f.s), bloodshot.TubeOptions { r0: 0.013, r1: 0.019, segments: 20, cap: true }); p.shell.push_tube(v(-0.060, 0.470, 0.060*f.s), v(-0.030, 0.488, 0.225*f.s), bloodshot.TubeOptions { r0: 0.016, r1: 0.021, segments: 20, cap: true })
+        // Shoulder socket, collar ring, neck rods and hoses.
+        hinge(mut p.steel, v(-0.005, 0.425, 0.196*f.s), 0.056, 0.030); for i in 0..4u64 { let a = 0.35 + 0.75*i.to_f32(); p.steel.push_tube(v(-0.014 + 0.050*std.f32.cos(a), 0.500, 0.056*std.f32.sin(a)*f.s), v(-0.004 + 0.036*std.f32.cos(a), 0.590, 0.036*std.f32.sin(a)*f.s), rod(0.0062, 12)); p.frame.push_tube(v(-0.014 + 0.064*std.f32.cos(a + 0.35), 0.490, 0.070*std.f32.sin(a + 0.35)*f.s), v(-0.004 + 0.044*std.f32.cos(a + 0.3), 0.592, 0.044*std.f32.sin(a + 0.3)*f.s), rod(0.0080, 12)) }
+        for q in [[0.12f32, 0.290f32], [0.10f32, 0.355f32], [1.05f32, 0.412f32], [0.95f32, 0.468f32], [1.42f32, 0.220f32], [1.95f32, 0.340f32], [2.25f32, 0.375f32], [2.95f32, 0.460f32], [2.90f32, 0.215f32], [2.25f32, 0.240f32]] { stud(mut p.steel, f, q[0], q[1], 0.0044, 0.0145) } }
+    p.frame.push_tube(v(-0.010, 0.48, 0.0), v(-0.002, 0.60, 0.0), rod(0.030, 28)); for i in 0..5u64 { p.steel.push_mesh(bloodshot.Mesh3D.ring(0.026, 0.0345, 0.006, 0.002, 36), at(v(-0.008, 0.515 + 0.017*i.to_f32(), 0.0))) }
+    if open { for i in 0..9u64 { let y = -0.02 + 0.032*i.to_f32(); p.steel.push_beveled_box(v(0.050, 0.022, 0.052), 0.006, 2, at(v(-0.040, y, 0.0))); p.frame.push_beveled_box(v(0.030, 0.012, 0.090), 0.004, 2, at(v(-0.052, y, 0.0))); }; p.lamp.push_mesh(bloodshot.Mesh3D.sphere(1.0, 4), bloodshot.Transform3D { x: v(0.032, 0.0, 0.0), y: v(0.0, 0.085, 0.0), z: v(0.0, 0.0, 0.052), origin: v(0.004, 0.165, 0.0) }) }
+    else { let o = bloodshot.Transform3D { x: v(0.0, 0.0, 1.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 1.0, 0.0), origin: v(0.138, 0.300, 0.0) }; p.steel.push_mesh(bloodshot.Mesh3D.ring(0.026, 0.037, 0.018, 0.004, 48), o); p.lamp.push_tube(v(0.120, 0.300, 0.0), v(0.138, 0.300, 0.0), rod(0.026, 40)); for i in 0..4u64 { let z = -0.0135 + 0.009*i.to_f32(); p.frame.push_tube(v(0.142, 0.278, z), v(0.142, 0.322, z), rod(0.0022, 8)) } }
+    p
+}
+fn b_upper(s: f32) -> Limb {
+    let p = bare(); let f = Form { s, r: [ring(-0.335, 0.0, 0.035, 0.036, 2.2), ring(-0.27, 0.0, 0.043, 0.041, 2.3), ring(-0.16, 0.002, 0.053, 0.048, 2.3), ring(-0.07, 0.0, 0.054, 0.050, 2.3), ring(0.02, 0.0, 0.040, 0.040, 2.2)], b: [bump(0.0, -0.165, 0.75, 0.065, 0.013), bump(3.14, -0.150, 0.75, 0.075, 0.013)] }; inner(mut p.frame, f, -0.325, 0.015, 0.011)
+    panel(mut p.shell, f, [[-0.72, -0.245], [0.60, -0.245], [0.74, -0.095], [-0.80, -0.100]], 0.009, [0.5], [0.62]); panel(mut p.accent, f, [[0.70, -0.260], [1.70, -0.275], [1.72, -0.105], [0.86, -0.095]], 0.008, [], [0.20, 0.28]); panel(mut p.shell, f, [[1.80, -0.250], [3.10, -0.265], [3.12, -0.080], [1.82, -0.100]], 0.010, [0.5], [0.4]); panel(mut p.shell, f, [[3.20, -0.265], [4.40, -0.240], [4.40, -0.110], [3.22, -0.085]], 0.009, [], [0.4])
+    // Deltoid: four blades stacked like a beetle's back.
+    let d = Form { s, r: [ring(-0.125, 0.0, 0.056, 0.052, 2.3), ring(-0.06, 0.0, 0.080, 0.072, 2.4), ring(0.01, 0.0, 0.086, 0.076, 2.4), ring(0.06, 0.0, 0.066, 0.058, 2.3), ring(0.095, -0.004, 0.028, 0.026, 2.1)], b: [] }; inner(mut p.frame, d, -0.09, 0.085, 0.014)
+    panel(mut p.shell, d, [[-0.55, -0.118], [3.35, -0.118], [3.55, -0.062], [-0.72, -0.062]], 0.007, [0.24, 0.5, 0.76], []); panel(mut p.shell, d, [[-0.78, -0.064], [1.40, -0.064], [1.40, 0.006], [-0.90, 0.006]], 0.011, [0.42], []); panel(mut p.shell, d, [[1.46, -0.064], [3.70, -0.064], [3.80, 0.006], [1.46, 0.006]], 0.011, [0.58], []); panel(mut p.accent, d, [[-0.90, 0.008], [1.40, 0.008], [1.35, 0.052], [-0.85, 0.052]], 0.014, [0.5], []); panel(mut p.accent, d, [[1.46, 0.008], [3.80, 0.008], [3.75, 0.052], [1.50, 0.052]], 0.014, [0.5], []); panel(mut p.shell, d, [[-0.9, 0.055], [4.0, 0.055], [4.0, 0.088], [-0.9, 0.088]], 0.010, [0.33, 0.66], [])
+    p.steel.push_mesh(bloodshot.Mesh3D.sphere(1.0, 3), bloodshot.Transform3D { x: v(0.046, 0.0, 0.0), y: v(0.0, 0.026, 0.0), z: v(0.0, 0.0, 0.042), origin: v(-0.002, 0.086, 0.0) }); p.frame.push_tube(v(-0.002, 0.10, 0.0), v(-0.002, 0.116, 0.0), rod(0.013, 6))
+    for q in [[-0.60f32, -0.035f32], [0.55f32, -0.035f32], [1.25f32, -0.035f32], [1.62f32, -0.035f32], [2.55f32, -0.035f32], [3.50f32, -0.035f32]] { stud(mut p.steel, d, q[0], q[1], 0.0045, 0.0115) }
+    p.frame.push_tube(v(-0.050, -0.20, 0.0), v(-0.046, -0.28, 0.0), rod(0.0105, 18)); p.steel.push_tube(v(-0.046, -0.27, 0.0), v(-0.030, -0.345, 0.0), rod(0.0065, 18)); hose(mut p.steel, f, -1.2, -0.09, -1.0, -0.31, -0.002, 0.0045); hose(mut p.frame, f, -1.5, -0.09, -1.35, -0.31, -0.002, 0.0070); hinge(mut p.steel, v(0.0, -B_UP, 0.0), 0.034, 0.046); hinge(mut p.frame, v(0.0, -B_UP, 0.0), 0.022, 0.052); p
+}
+/// `coil` turns it into OMEGA's magnet arm: four copper rings round the wrist, dark until he pulls.
+fn b_fore(s: f32, coil: bool) -> Limb {
+    let p = bare(); let f = Form { s, r: [ring(-0.300, 0.0, 0.028, 0.031, 2.3), ring(-0.24, 0.0, 0.033, 0.034, 2.3), ring(-0.14, 0.0, 0.047, 0.044, 2.4), ring(-0.06, 0.0, 0.052, 0.047, 2.4), ring(0.01, 0.0, 0.036, 0.036, 2.2)], b: [bump(0.7, -0.075, 0.6, 0.055, 0.012), bump(2.6, -0.085, 0.6, 0.060, 0.012)] }; inner(mut p.frame, f, -0.295, 0.0, 0.010); let lo = if coil { -0.165f32 } else { -0.262f32 }
+    panel(mut p.shell, f, [[-0.70, lo], [0.40, lo - 0.008], [0.55, -0.030], [-0.80, -0.045]], 0.010, [0.45], [0.70]); panel(mut p.shell, f, [[0.48, lo - 0.008], [1.55, lo], [1.70, -0.020], [0.64, -0.030]], 0.012, [], [0.28, 0.62]); panel(mut p.accent, f, [[1.64, lo], [2.42, lo + 0.010], [2.60, -0.025], [1.80, -0.020]], 0.009, [], [0.5]); panel(mut p.shell, f, [[2.52, lo + 0.006], [3.70, lo], [3.70, -0.035], [2.70, -0.025]], 0.011, [0.5], [0.4]); panel(mut p.shell, f, [[3.80, lo], [5.40, lo], [5.35, -0.050], [3.82, -0.040]], 0.008, [0.5], [0.45])
+    if coil { for i in 0..4u64 { let y = -0.186 - 0.028*i.to_f32(); p.steel.push_mesh(bloodshot.Mesh3D.ring(0.036, 0.060 - 0.004*i.to_f32(), 0.017, 0.005, 56), at(v(0.0, y, 0.0))); p.lamp.push_mesh(bloodshot.Mesh3D.ring(0.034, 0.054 - 0.004*i.to_f32(), 0.0070, 0.002, 56), at(v(0.0, y - 0.0135, 0.0))) } } else { p.lamp.push_tube(skin_at(f, 1.60, -0.235, 0.004), skin_at(f, 1.74, -0.05, 0.004), rod(0.0022, 8)) }
+    hose(mut p.steel, f, -0.95, -0.05, -0.7, -0.285, -0.002, 0.0042); hose(mut p.steel, f, 3.75, -0.05, 3.9, -0.285, -0.002, 0.0042); for q in [[-0.60f32, -0.060f32], [0.45f32, -0.045f32], [0.80f32, -0.045f32], [1.55f32, -0.035f32], [2.85f32, -0.045f32], [3.60f32, -0.055f32]] { stud(mut p.steel, f, q[0], q[1], 0.0038, 0.0112) }
+    p.steel.push_tube(v(0.0, -0.285, 0.0), v(0.0, -0.325, 0.0), rod(0.0225, 28)); p
+}
+/// A hand with real fingers. `curl` 0 is flat, 1 a fist. Palm faces +X, thumb side is `side` in Z. Origin at the wrist.
+fn b_hand(side: f32, curl: f32, spread: f32, coil: bool) -> Limb {
+    let s = -side; let p = bare(); p.frame.push_beveled_box(v(0.026, 0.082, 0.078), 0.009, 3, at(v(0.0, -0.066, 0.0))); p.shell.push_beveled_box(v(0.014, 0.036, 0.080), 0.0045, 3, at(v(-0.0155, -0.045, 0.0))); p.shell.push_beveled_box(v(0.014, 0.034, 0.084), 0.0045, 3, at(v(-0.0155, -0.084, 0.0))); p.accent.push_beveled_box(v(0.006, 0.020, 0.030), 0.002, 2, at(v(-0.0235, -0.045, 0.0)))
+    if coil { let o = bloodshot.Transform3D { x: v(0.0, 0.0, 1.0), y: v(1.0, 0.0, 0.0), z: v(0.0, 1.0, 0.0), origin: v(0.016, -0.066, 0.0) }; p.steel.push_mesh(bloodshot.Mesh3D.ring(0.024, 0.034, 0.012, 0.003, 48), o); p.lamp.push_mesh(bloodshot.Mesh3D.ring(0.014, 0.0225, 0.008, 0.002, 48), o); p.lamp.push_tube(v(0.010, -0.066, 0.0), v(0.021, -0.066, 0.0), rod(0.008, 24)) } else { p.shell.push_beveled_box(v(0.010, 0.060, 0.062), 0.004, 2, at(v(0.015, -0.068, 0.0))) }
+    for i in 0..5u64 { let thumb = i == 4; let z = if thumb { -0.036*s } else { (-0.030 + 0.0200*i.to_f32())*s }; let len = [0.043f32, 0.047f32, 0.044f32, 0.036f32, 0.036f32][i]; let y0 = if thumb { -0.036f32 } else { -0.106f32 - [0.0f32, 0.004f32, 0.002f32, -0.004f32, 0.0f32][i] }
+        let base = bloodshot.Transform3D { origin: v(if thumb { 0.008f32 } else { -0.002f32 }, y0, z), ..bloodshot.Transform3D {} }.rotated_about(v(1.0, 0.0, 0.0), if thumb { s*(0.85 - 0.45*curl) } else { -s*(i.to_f32() - 1.5)*0.13*spread }); if thumb { base = base.rotated_about(base.y, -s*0.9) }
+        for j in 0..3u64 { let l = len*[1.0f32, 0.72f32, 0.60f32][j]; let bend = curl*[1.35f32, 1.55f32, 1.05f32][j]*(if thumb { 0.45f32 } else { 1.0f32 }) + 0.10; base = base.rotated_about(base.z, bend); let r = 0.0092 - 0.0010*j.to_f32()
+            p.frame.push_tube(base.point(v(0.0, 0.0, -r*0.98)), base.point(v(0.0, 0.0, r*0.98)), rod(r*0.80, 20)); p.steel.push_tube(base.point(v(0.0, 0.0, -r*1.08)), base.point(v(0.0, 0.0, r*1.08)), rod(r*0.38, 12)); p.steel.push_tube(base.point(v(0.0, 0.0, 0.0)), base.point(v(0.0, -l, 0.0)), rod(r*0.50, 12))
+            p.shell.push_beveled_box(v(r*1.75, l*0.72, r*1.85), r*0.34, 3, bloodshot.Transform3D { origin: base.point(v(-r*0.12, -l*0.52, 0.0)), ..base }); if j == 2 { p.shell.push_tube(base.point(v(0.0, -l*0.75, 0.0)), base.point(v(r*0.25, -l*1.28, 0.0)), bloodshot.TubeOptions { r0: r*0.80, r1: r*0.30, segments: 14, cap: true }) }
+            base = bloodshot.Transform3D { origin: base.point(v(0.0, -l, 0.0)), ..base } } }
+    p
+}
+@derive(Copy)
+struct LimbId { shell: bloodshot.MeshId, accent: bloodshot.MeshId, frame: bloodshot.MeshId, steel: bloodshot.MeshId, lamp: bloodshot.MeshId }
+fn keep(mut g: bloodshot.Geometry3D, move p: Limb) -> LimbId {
+    let dot = bloodshot.Mesh3D.icosphere(0.0005, 0u32); if p.lamp.positions.is_empty() { p.lamp.push_mesh(dot, bloodshot.Transform3D {}) }; if p.accent.positions.is_empty() { p.accent.push_mesh(dot, bloodshot.Transform3D {}) }; if p.steel.positions.is_empty() { p.steel.push_mesh(dot, bloodshot.Transform3D {}) }; if p.shell.positions.is_empty() { p.shell.push_mesh(dot, bloodshot.Transform3D {}) }; if p.frame.positions.is_empty() { p.frame.push_mesh(dot, bloodshot.Transform3D {}) }
+    LimbId { shell: g.add_named("shell", p.shell), accent: g.add_named("accent", p.accent), frame: g.add_named("frame", p.frame), steel: g.add_named("steel", p.steel), lamp: g.add_named("lamp", p.lamp) }
+}
+/// 0 pelvis 1 torso, 2-3 upper arm L R, 4-5 forearm, 6-7 thigh, 8-9 shin, 10-11 foot, then hands: 12-13 open, 14-15 half, 16-17 fist.
+@derive(Copy)
+struct BodyRig { p: [LimbId; 18] }
+fn body_rig(mut g: bloodshot.Geometry3D, omega: bool) -> BodyRig {
+    BodyRig { p: [keep(mut g, b_pelvis()), keep(mut g, b_torso(omega)), keep(mut g, b_upper(-1.0)), keep(mut g, b_upper(1.0)), keep(mut g, b_fore(-1.0, false)), keep(mut g, b_fore(1.0, omega)), keep(mut g, b_thigh(-1.0)), keep(mut g, b_thigh(1.0)), keep(mut g, b_shin(-1.0)), keep(mut g, b_shin(1.0)), keep(mut g, b_foot(-1.0)), keep(mut g, b_foot(1.0)), keep(mut g, b_hand(-1.0, 0.08, 1.4, false)), keep(mut g, b_hand(1.0, 0.08, 1.4, omega)), keep(mut g, b_hand(-1.0, 0.45, 1.0, false)), keep(mut g, b_hand(1.0, 0.45, 1.0, omega)), keep(mut g, b_hand(-1.0, 1.0, 0.0, false)), keep(mut g, b_hand(1.0, 1.0, 0.0, omega))] }
+}
+/// A pose in the body's own space: +X ahead, +Z its right, metres. Hands are wrists. `grip` picks open, half or fist; `wrist` bends the hand back.
+@derive(Copy)
+struct BPose { hip: bloodshot.V3, hipr: bloodshot.V3, chest: bloodshot.V3, head: bloodshot.V3, lh: bloodshot.V3, rh: bloodshot.V3, lf: bloodshot.V3, rf: bloodshot.V3, toe: bloodshot.V3, heel: bloodshot.V3, elbow: bloodshot.V3, wrist: bloodshot.V3, roll: bloodshot.V3, grip: [u64; 2] }
+fn b_stand() -> BPose { BPose { hip: v(0.0, 1.075, 0.0), hipr: v(0.0, 0.02, 0.0), chest: v(0.0, 0.0, 0.0), head: v(0.0, 0.0, 0.0), lh: v(0.10, 1.04, -0.42), rh: v(0.10, 1.04, 0.42), lf: v(0.03, 0.0, -0.17), rf: v(-0.05, 0.0, 0.17), toe: v(0.20, -0.22, 0.0), heel: v(0.0, 0.0, 0.0), elbow: v(-0.9, -0.3, 0.55), wrist: v(0.0, 0.0, 0.0), roll: v(-1.25, 1.25, 0.0), grip: [1u64, 1u64] } }
+fn b_mix(a: BPose, b: BPose, t: f32) -> BPose { BPose { hip: mix3(a.hip, b.hip, t), hipr: mix3(a.hipr, b.hipr, t), chest: mix3(a.chest, b.chest, t), head: mix3(a.head, b.head, t), lh: mix3(a.lh, b.lh, t), rh: mix3(a.rh, b.rh, t), lf: mix3(a.lf, b.lf, t), rf: mix3(a.rf, b.rf, t), toe: mix3(a.toe, b.toe, t), heel: mix3(a.heel, b.heel, t), elbow: mix3(a.elbow, b.elbow, t), wrist: mix3(a.wrist, b.wrist, t), roll: mix3(a.roll, b.roll, t), grip: if t < 0.5 { a.grip } else { b.grip } } }
+/// 0 pelvis 1 torso 2 head, 3-4 upper arms, 5-6 forearms, 7-8 thighs, 9-10 shins, 11-12 feet, 13-14 hands.
+@derive(Copy)
+struct Bones { m: [bloodshot.Transform3D; 15], grip: [u64; 2] }
+fn b_solve(root: bloodshot.Transform3D, p: BPose) -> Bones {
+    let hip = root.compose(turn(p.hip, p.hipr.x, p.hipr.y, p.hipr.z)); let ch = root.compose(turn(root_local(root, hip.point(v(0.0, 0.125, 0.0))), p.chest.x, p.chest.y, p.chest.z)); let head = root.compose(turn(root_local(root, ch.point(v(0.0, 0.590, 0.0))), p.head.x, p.head.y, p.head.z)); let o = Bones { m: [hip, ch, head, hip, hip, hip, hip, hip, hip, hip, hip, hip, hip, hip, hip], grip: p.grip }
+    for s in 0..2u64 { let q = if s == 0 { -1.0f32 } else { 1.0f32 }
+        let a = limb(ch.point(v(-0.005, 0.425, 0.250*q)), root.point(if s == 0 { p.lh } else { p.rh }), B_UP, B_FORE, ch.vector(v(p.elbow.x, p.elbow.y, p.elbow.z*q)), -1.0); let roll = if s == 0 { p.roll.x } else { p.roll.y }; o.m[3 + s] = a[0]; o.m[5 + s] = a[1].rotated_about(a[1].y, roll*0.5)
+        let w = bloodshot.Transform3D { origin: a[1].point(v(0.0, -B_FORE - 0.012, 0.0)), ..a[1] }; w = w.rotated_about(w.y, roll); o.m[13 + s] = w.rotated_about(w.z, -(if s == 0 { p.wrist.x } else { p.wrist.y }))
+        let f = if s == 0 { p.lf } else { p.rf }; let toe = root.compose(turn(v(f.x, f.y + 0.092, f.z), if s == 0 { p.toe.x } else { p.toe.y }, if s == 0 { p.heel.x } else { p.heel.y }, 0.0)); let l = limb(hip.point(v(0.0, -0.035, 0.108*q)), toe.origin, B_THIGH, B_SHIN, toe.x.add(hip.x.mul(0.7)), 1.0); o.m[7 + s] = l[0]; o.m[9 + s] = l[1]; o.m[11 + s] = toe }
+    o
+}
+/// Paints: shell, accent, frame, steel, lamp.
+fn draw_body(r: BodyRig, mut s: bloodshot.Scene3D, a: Bones, b: Bones, m: [bloodshot.Material3D; 5], coil: bloodshot.V3) {
+    let where_ = [0u64, 1u64, 3u64, 4u64, 5u64, 6u64, 7u64, 8u64, 9u64, 10u64, 11u64, 12u64, 13u64, 14u64]
+    for i in 0..14u64 { let q = r.p[if i < 12 { i } else { i + 2*a.grip[i - 12] }]; let k = where_[i]; s.moving_instance_trs(q.shell, a.m[k], b.m[k], m[0].clone()); s.moving_instance_trs(q.accent, a.m[k], b.m[k], m[1].clone()); s.moving_instance_trs(q.frame, a.m[k], b.m[k], m[2].clone()); s.moving_instance_trs(q.steel, a.m[k], b.m[k], m[3].clone()); s.moving_instance_trs(q.lamp, a.m[k], b.m[k], if i == 5 || i == 13 { bloodshot.Material3D { albedo: v(0.05, 0.02, 0.01), emission: coil } } else { m[4].clone() }) }
+}
+fn omega_paint(k: Skin, heat: f32) -> [bloodshot.Material3D; 5] { [
+    bloodshot.Material3D { albedo: v(0.080, 0.086, 0.100), albedo_map: k.tint, metallic: 0.95, roughness: 1.0, roughness_map: k.wear, clearcoat: 0.45, coat_roughness: 0.09 }, bloodshot.Material3D { albedo: v(0.17, 0.175, 0.19), albedo_map: k.tint, metallic: 1.0, roughness: 1.0, roughness_map: k.wear }, bloodshot.Material3D { albedo: v(0.045, 0.045, 0.050), metallic: 0.7, roughness: 0.42 }, bloodshot.Material3D { albedo: v(0.50, 0.49, 0.47), metallic: 1.0, roughness: 0.24 }, bloodshot.Material3D { albedo: v(0.02, 0.0, 0.0), emission: v(15.0, 0.75, 0.16).mul(heat) }] }
+fn opus_paint(k: Skin, heat: f32) -> [bloodshot.Material3D; 5] { [
+    bloodshot.Material3D { albedo: v(0.74, 0.67, 0.58), albedo_map: k.tint, metallic: 1.0, roughness: 1.0, roughness_map: k.wear }, bloodshot.Material3D { albedo: v(0.60, 0.115, 0.016), albedo_map: k.tint, metallic: 0.55, roughness: 1.0, roughness_map: k.wear, clearcoat: 0.3, coat_roughness: 0.18 }, bloodshot.Material3D { albedo: v(0.050, 0.050, 0.054), metallic: 0.7, roughness: 0.40 }, bloodshot.Material3D { albedo: v(0.50, 0.49, 0.47), metallic: 1.0, roughness: 0.25 }, bloodshot.Material3D { albedo: v(0.02, 0.01, 0.0), emission: v(20.0, 8.5, 2.2).mul(heat) }] }

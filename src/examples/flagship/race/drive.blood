@@ -1,0 +1,246 @@
+/// Two cars in motion: poses, paint, wheels, cockpit, spray.
+namespace bloodshot.race
+
+@derive(Copy)
+struct Pose { path: bloodshot.Transform3D, root: bloodshot.Transform3D, body: bloodshot.Transform3D, roll: f32, rear: f32, steer: f32, gone: f32, fast: f32, slide: f32 }
+
+/// Expansion joints and covers across the road. The mesh and the springs read the same list.
+fn joint_x(j: i64) -> f32 { j.to_f32()*19.0 + 6.0*rnd((j + 64).to_u64(), 58) }
+fn joint_h(j: i64) -> f32 { 0.006 + 0.010*rnd((j + 64).to_u64(), 59) }
+/// Height of the springs, or of the tyre itself, over an axle at road position `x`.
+fn kick(x: f32, fast: f32, tyre: bool) -> f32 {
+    if fast < 1.0 { return 0.0 }
+    let sum = 0.0f32
+    let last = std.f32.floor(x/19.0).to_i64()
+    for k in 0..4i64 {
+        let gone = (x - joint_x(last - k))/fast
+        if gone <= 0.0 || gone > 1.6 { continue }
+        let h = joint_h(last - k)
+        if tyre { if gone < 0.055 { sum += h*0.8*std.f32.sin(gone/0.055*std.f32.PI) } } else { sum += h*1.5*std.f32.exp(-4.6*gone)*std.f32.sin(15.0*gone) }
+    }
+    sum
+}
+fn segment_digits(n: u64) -> [bool; 7] {
+    [[true, true, true, true, true, true, false], [false, true, true, false, false, false, false], [true, true, false, true, true, false, true], [true, true, true, true, false, false, true]
+     [false, true, true, false, false, true, true], [true, false, true, true, false, true, true], [true, false, true, true, true, true, true], [true, true, true, false, false, false, false]
+     [true, true, true, true, true, true, true], [true, true, true, true, false, true, true]][n % 10]
+}
+/// Wheel frame: local +Z looks back at the driver, tilted 22 degrees.
+fn helm(p: Pose) -> bloodshot.Transform3D {
+    let tilt = 0.38f32
+    let axis = v(-std.f32.cos(tilt), std.f32.sin(tilt), 0.0); let up = v(std.f32.sin(tilt), std.f32.cos(tilt), 0.0)
+    // In a slide the driver saws at it: quick corrections on top of the lock.
+    let saw = clamp(std.f32.abs(p.slide)*3.2, 0.0, 1.0); let q = clamp(-p.steer*3.6, -1.35, 1.35) + 0.025*std.f32.sin(p.gone*0.15) + saw*(0.15*std.f32.sin(p.gone*0.37) + 0.07*std.f32.sin(p.gone*0.83 + 1.0))
+    let x = up.cross(axis)
+    p.body.compose(bloodshot.Transform3D { x: x.mul(std.f32.cos(q)).add(up.mul(std.f32.sin(q))), y: up.mul(std.f32.cos(q)).sub(x.mul(std.f32.sin(q))), z: axis, origin: v(0.34, 0.800, 0.36) })
+}
+/// A limb between two joints: +Y runs from `a` to `b`, `thick` scales its girth.
+fn bone(a: bloodshot.V3, b: bloodshot.V3, side: bloodshot.V3, thick: f32) -> bloodshot.Transform3D { let y = b.sub(a); let z = side.cross(y).unit(); let x = y.unit().cross(z); bloodshot.Transform3D { x: x.mul(thick), y, z: z.mul(thick), origin: a } }
+/// Shoulder, elbow, wrist: the hands hold the rim, the elbows find their own place, down and out.
+fn draw_arms(c: Car, mut s: bloodshot.Scene3D, p0: Pose, p1: Pose) {
+    let suit = bloodshot.Material3D { albedo: v(0.40, 0.39, 0.37), roughness: 0.82 }; let l1 = 0.335f32; let l2 = 0.355f32
+    put(mut s, c.hands, helm(p0), helm(p1), bloodshot.Material3D { albedo: v(0.26, 0.010, 0.014), roughness: 0.66 })
+    for q in 0..2u64 {
+        let f = if q == 0 { 1.0f32 } else { -1.0f32 }; let o = bloodshot.Transform3D {}; let up = [o, o]; let low = [o, o]; let ball = [o, o]
+        for k in 0..2u64 {
+            let p = if k == 0 { p0 } else { p1 }; let a = p.body.point(v(-0.40, 0.85, 0.36 + 0.180*f)); let w = helm(p).point(v(0.222*f, -0.034, 0.048))
+            let d = w.sub(a); let long = d.length(); let n = d.mul(1.0/long); let r = std.f32.min(long, (l1 + l2)*0.998); let m = (l1*l1 - l2*l2 + r*r)/(2.0*r); let h = std.f32.sqrt(std.f32.max(0.0, l1*l1 - m*m))
+            let pole = p.body.vector(v(-0.10, -1.0, 0.55*f)); let out = pole.sub(n.mul(pole.dot(n))).unit(); let e = a.add(n.mul(m)).add(out.mul(h)); let side = p.body.z
+            up[k] = bone(a, e, side, 1.22); low[k] = bone(e, w, side, 1.0); ball[k] = bloodshot.Transform3D { x: v(0.051, 0.0, 0.0), y: v(0.0, 0.051, 0.0), z: v(0.0, 0.0, 0.051), origin: e }
+        }
+        put(mut s, c.sleeve, up[0], up[1], suit); put(mut s, c.sleeve, low[0], low[1], suit); put(mut s, c.joint, ball[0], ball[1], suit)
+    }
+}
+fn put(mut s: bloodshot.Scene3D, mesh: bloodshot.MeshId, a: bloodshot.Transform3D, b: bloodshot.Transform3D, mat: bloodshot.Material3D) {
+    if a.origin.distance(b.origin) < 1.0e-6 && a.x.distance(b.x) < 1.0e-6 { s.instance(mesh, a, mat) } else { s.moving_instance_trs(mesh, a, b, mat) }
+}
+fn paint(tone: f32) -> bloodshot.Material3D {
+    let base = if tone < 0.5 { v(0.010, 0.011, 0.013) } else if tone < 1.5 { v(0.30, 0.0035, 0.006) } else if tone < 2.5 { v(0.30, 0.32, 0.355) } else { v(0.012, 0.035, 0.11) }
+    if tone < 0.5 { return bloodshot.Material3D { albedo: base, roughness: 0.36, clearcoat: 1.0, coat_roughness: 0.012, coat_ior: 1.52 } }
+    // Candy over silver: a dark tinted metal with flake in it, under hard clear lacquer.
+    bloodshot.Material3D { albedo: base, metallic: 1.0, roughness: 0.30, clearcoat: 1.0, coat_roughness: 0.010, coat_ior: 1.56, grain: .Enamel, texture_strength: 1.0 }
+}
+fn fly(from: bloodshot.V3, age: f32, fast: f32, front: bool) -> bloodshot.Transform3D {
+    let g = (1.0 - std.f32.exp(-2.6*age)) / 2.6
+    let k = std.f32.max(g, 0.004) * (0.55 + 0.012*fast)
+    bloodshot.Transform3D { x: v(k, 0.0, 0.0), y: v(0.0, k*(if front { 0.45f32 } else { 1.0f32 }), 0.0), z: v(0.0, 0.0, k), origin: from.sub(v(0.0, 2.3*age*age, 0.0)) }
+}
+fn shot(eye: bloodshot.V3, aim: bloodshot.V3, focus: f32, focal: f32, stop: f32) -> bloodshot.Camera3D {
+    bloodshot.Camera3D.photograph(eye, aim, focus, 0.024, focal, stop)
+}
+
+/// One car's run through a shot, in the shot's own seconds.
+@derive(Copy)
+struct Ride { s: f32, v: f32, a: f32, l0: f32, l1: f32, la: f32, lb: f32, k0: f32, k1: f32, ka: f32, kb: f32, spin: f32, hum: f32 }
+fn ride(s: f32, fast: f32, a: f32, l: f32) -> Ride { Ride { s, v: fast, a, l0: l, l1: l, la: 0.0, lb: 1.0, k0: 0.0, k1: 0.0, ka: 0.0, kb: 1.0, spin: 0.0, hum: 0.0 } }
+fn Ride.at(r: Ride, t: f32) -> f32 {
+    // A car that brakes stays where it stopped.
+    let u = if r.a < 0.0 { std.f32.min(t, -r.v/r.a) } else { t }
+    r.s + r.v*u + 0.5*r.a*u*u
+}
+fn Ride.fast(r: Ride, t: f32) -> f32 { std.f32.max(r.v + r.a*t, 0.0) }
+fn Ride.lat(r: Ride, t: f32) -> f32 { mix(r.l0, r.l1, ramp(r.la, r.lb, t)) + (if r.v > 5.0 { 0.045*std.f32.sin(t*2.1 + r.s) } else { 0.0 }) }
+fn Ride.slide(r: Ride, t: f32) -> f32 { mix(r.k0, r.k1, ramp(r.ka, r.kb, t)) }
+
+fn pose(r: Ride, t: f32) -> Pose {
+    let h = 0.02f32; let fast = r.fast(t); let moving = clamp(fast/6.0, 0.0, 1.0); let up = v(0.0, 1.0, 0.0)
+    let gone = r.at(t); let bend = curve_at(gone)*0.5 + (curve_at(gone - 4.0) + curve_at(gone + 4.0))*0.25
+    let dz = (r.lat(t + h) - r.lat(t - h))/(2.0*h)*moving; let az = (r.lat(t + h) - 2.0*r.lat(t) + r.lat(t - h))/(h*h)*moving + fast*fast*bend*0.55
+    let yaw = clamp(-dz/std.f32.max(fast, 4.0), -0.35, 0.35); let slide = r.slide(t)
+    let c = course(gone)
+    let path = bloodshot.Transform3D { origin: c.point(v(0.0, 0.0, r.lat(t))), ..c }.rotated_about(up, yaw)
+    let root = path.rotated_about(up, slide)
+    let front = kick(gone + FRONT_AXLE, fast, false); let rear = kick(gone + REAR_AXLE, fast, false)
+    let squat = clamp(r.a*0.0042, -0.046, 0.040)*(if r.a < 0.0 && fast <= 0.0 { std.f32.exp(-5.0*(t + r.v/r.a))*std.f32.cos(9.0*(t + r.v/r.a)) } else { 1.0 }) + moving*(0.0060 + 0.0014*std.f32.sin(t*11.3 + r.s)) + (front - rear)/2.65
+    let lean = clamp(az*0.0062, -0.078, 0.078) + moving*0.0018*std.f32.sin(t*8.1 + 0.7 + r.s) - slide*0.075 + r.hum*0.0022*std.f32.sin(t*61.0)
+    let heave = moving*(-0.012 + 0.0018*std.f32.sin(t*13.1) + 0.0012*std.f32.sin(t*23.7 + 1.1)) + (front + rear)*0.5 + r.hum*0.0014*std.f32.sin(t*77.0 + 0.4)
+    let pivot = root.point(v(0.0, 0.35 + heave, 0.0)); let tilt = root.rotated_about(root.z, squat).rotated_about(root.x, lean)
+    let body = bloodshot.Transform3D { origin: pivot.sub(tilt.vector(v(0.0, 0.35, 0.0))), ..tilt }
+    Pose { path, root, body, roll: gone/0.3515, rear: gone/0.3515 + r.spin*t, steer: clamp(yaw*1.6 - bend*1.7 - slide*0.80*clamp(fast/9.0, 0.0, 1.0), -0.36, 0.36), gone, fast, slide }
+}
+
+/// How the car is dressed, and how far each group has come away from it.
+@derive(Copy)
+struct Apart { shell: f32, glass: f32, cover: f32, off: f32, wheels: f32, guts: bool }
+@derive(Copy)
+struct Look { tone: f32, lamp: f32, hot: f32, wet: bool, inside: bool, a0: Apart, a1: Apart }
+fn whole() -> Apart { Apart { shell: 0.0, glass: 0.0, cover: 0.0, off: 0.0, wheels: 0.0, guts: false } }
+
+fn helmet_paint(tone: f32) -> bloodshot.Material3D { bloodshot.Material3D { albedo: if tone < 1.5 { v(0.62, 0.63, 0.65) } else { v(0.60, 0.22, 0.01) }, roughness: 0.30, clearcoat: 1.0, coat_roughness: 0.04 } }
+fn draw_car(c: Car, n: Engine, mut s: bloodshot.Scene3D, p0: Pose, p1: Pose, l: Look) {
+    let o = bloodshot.Transform3D {}
+    let a = p0.body.compose(shift(v(0.0, 1.38*l.a0.shell, 0.0))); let b = p1.body.compose(shift(v(0.0, 1.38*l.a1.shell, 0.0)))
+    let ga = p0.body.compose(shift(v(0.10*l.a0.glass, 2.20*l.a0.glass, 0.0))); let gb = p1.body.compose(shift(v(0.10*l.a1.glass, 2.20*l.a1.glass, 0.0)))
+    let black = bloodshot.Material3D { albedo: v(0.004, 0.004, 0.005), roughness: 0.5 }
+    let gloss = bloodshot.Material3D { albedo: v(0.003, 0.0035, 0.004), roughness: 0.16, clearcoat: 1.0, coat_roughness: 0.012, coat_ior: 1.52 }
+    put(mut s, c.open, a, b, paint(l.tone)); put(mut s, c.mirror, a, b, paint(l.tone))
+    if !l.inside {
+        let hinge = v(-0.88, 1.12, 0.0)
+        let cs = [o, o]
+        for k in 0..2u64 { let e = if k == 0 { l.a0 } else { l.a1 }; let p = if k == 0 { p0.body } else { p1.body }; cs[k] = p.compose(shift(hinge.add(v(2.9*e.off, 0.62*e.off + 1.75*e.glass, 0.0))).rotated_about(v(0.0, 0.0, 1.0), -1.15*e.cover*(1.0 - 0.80*e.off)).compose(shift(hinge.mul(-1.0)))) }
+        put(mut s, c.cover, cs[0], cs[1], gloss); put(mut s, c.slats, cs[0], cs[1], satin())
+        put(mut s, c.frame, ga, gb, gloss)
+        put(mut s, c.pane, ga, gb, bloodshot.Material3D { albedo: v(1.0, 1.0, 1.0), roughness: 0.01, ior: 1.52, transmission: 1.0, thin_thickness: 0.005, sigma_a: v(165.0, 150.0, 140.0), transparent_shadows: true })
+        put(mut s, c.gaps, a, b, black)
+        put(mut s, c.inner, p0.body, p1.body, bloodshot.Material3D { albedo: v(0.045, 0.043, 0.044), roughness: 0.62 })
+        if !l.a0.guts {
+            put(mut s, c.driver, p0.body, p1.body, bloodshot.Material3D { albedo: v(0.40, 0.39, 0.37), roughness: 0.82 }); put(mut s, c.helmet, p0.body, p1.body, helmet_paint(l.tone))
+            put(mut s, c.visor, p0.body, p1.body, bloodshot.Material3D { albedo: v(0.004, 0.004, 0.005), roughness: 0.10, clearcoat: 1.0, coat_roughness: 0.02 }); draw_arms(c, mut s, p0, p1)
+        }
+        put(mut s, c.pit.wheel, helm(p0), helm(p1), bloodshot.Material3D { albedo: v(0.030, 0.030, 0.033), roughness: 0.50 })
+        put(mut s, c.pit.line, p0.body, p1.body, bloodshot.Material3D { emission: v(9.0, 1.3, 0.25).mul(l.lamp) }); put(mut s, c.pit.glow, p0.body, p1.body, bloodshot.Material3D { emission: v(5.0, 6.4, 8.5).mul(l.lamp) })
+    }
+    if l.a0.guts {
+        put(mut s, c.tub, p0.body, p1.body, satin()); put(mut s, n.chassis, p0.body, p1.body, bloodshot.Material3D { albedo: v(0.10, 0.10, 0.11), metallic: 0.9, roughness: 0.34 }); put(mut s, n.tanks, p0.body, p1.body, alu()); put(mut s, n.bay, p0.body, p1.body, satin())
+        put(mut s, c.pit.leather, p0.body, p1.body, bloodshot.Material3D { albedo: v(0.026, 0.026, 0.029), roughness: 0.50 }); put(mut s, c.pit.trim, p0.body, p1.body, satin())
+    }
+    put(mut s, c.dark, a, b, bloodshot.Material3D { albedo: v(0.004, 0.004, 0.0045), roughness: 0.28, clearcoat: 0.6, coat_roughness: 0.10 })
+    put(mut s, c.carbon, a, b, bloodshot.Material3D { albedo: v(0.012, 0.012, 0.013), roughness: 0.32, clearcoat: 0.8, coat_roughness: 0.08 })
+    let day = if l.tone < 1.5 { v(16.0, 18.5, 22.0) } else { v(22.0, 15.0, 5.0) }
+    put(mut s, c.drl, a, b, bloodshot.Material3D { albedo: v(0.3, 0.3, 0.3), emission: day.mul(l.lamp) }); put(mut s, c.lens, a, b, bloodshot.Material3D { albedo: v(0.2, 0.2, 0.2), emission: day.mul(0.55*l.lamp) })
+    put(mut s, c.tail, a, b, bloodshot.Material3D { albedo: v(0.2, 0.01, 0.01), emission: v(11.0, 0.22, 0.12).mul(l.lamp*(1.0 + 1.6*l.hot)) })
+    put(mut s, c.amber, a, b, bloodshot.Material3D { albedo: v(0.35, 0.12, 0.01), roughness: 0.2, clearcoat: 1.0, coat_roughness: 0.03, emission: v(2.6, 0.95, 0.05).mul(l.lamp) })
+    put(mut s, c.tag, a, b, bloodshot.Material3D { albedo: v(0.60, 0.59, 0.55), roughness: 0.35, emission: v(0.11, 0.105, 0.095).mul(l.lamp) }); put(mut s, c.ink, a, b, black)
+    put(mut s, c.silver, a, b, bloodshot.Material3D { albedo: v(0.82, 0.83, 0.84), metallic: 1.0, roughness: 0.03 }); put(mut s, c.pipes, a, b, bloodshot.Material3D { albedo: v(0.40, 0.36, 0.33), metallic: 1.0, roughness: 0.22 })
+    if l.wet && !l.inside {
+        put(mut s, c.beads, a, b, bloodshot.Material3D { coat_roughness: 0.008, roughness: 0.22, ..paint(l.tone) }); put(mut s, c.dew, ga, gb, bloodshot.Material3D { albedo: v(0.006, 0.007, 0.008), roughness: 0.2, clearcoat: 1.0, coat_roughness: 0.008 })
+    }
+    for w in 0..4u64 {
+        let x = if w < 2 { FRONT_AXLE } else { REAR_AXLE }; let z = if w < 2 { 0.800f32 } else { 0.835f32 }; let f = if w % 2 == 0 { 1.0f32 } else { -1.0f32 }; let grow = if w < 2 { 1.0f32 } else { REAR_SCALE }
+        let hubs = [o, o]; let spins = [o, o]; let e = [l.a0.wheels, l.a1.wheels]
+        for k in 0..2u64 {
+            let p = if k == 0 { p0 } else { p1 }; let turn = if w < 2 { p.steer } else { 0.0 }; let c2 = std.f32.cos(turn); let sn = std.f32.sin(turn)
+            hubs[k] = p.root.compose(bloodshot.Transform3D { x: v(c2*f, 0.0, -sn*f), y: v(0.0, 1.0, 0.0), z: v(sn*f, 0.0, c2*f), origin: v(x, AXLE_Y*grow + kick(p.gone + x, p.fast, true), (z + 0.42*e[k])*f) }.scaled(grow, grow, 1.0))
+            let turns = (if w < 2 { p.roll } else { p.rear })/grow/std.f32.TAU; let q = -(turns - std.f32.floor(turns))*std.f32.TAU*f + 0.31
+            spins[k] = hubs[k].compose(bloodshot.Transform3D { x: v(std.f32.cos(q), std.f32.sin(q), 0.0), y: v(-std.f32.sin(q), std.f32.cos(q), 0.0) })
+        }
+        let far = [o, o]; let near = [o, o]; let grip = [o, o]; let hold = [o, o]
+        for k in 0..2u64 { far[k] = spins[k].compose(shift(v(0.0, 0.0, 0.46*e[k]))); near[k] = spins[k].compose(shift(v(0.0, 0.0, 0.22*e[k]))); grip[k] = hubs[k].compose(shift(v(0.0, 0.16*e[k], 0.05*e[k]))); hold[k] = hubs[k].compose(bloodshot.Transform3D {}.scaled(1.0/grow, 1.0/grow, 1.0)).compose(shift(v(0.0, 0.0, -0.10*e[k]))) }
+        put(mut s, c.tyre, near[0], near[1], bloodshot.Material3D { albedo: v(0.012, 0.012, 0.013), roughness: 0.42 }); put(mut s, c.letters, near[0], near[1], bloodshot.Material3D { albedo: v(0.34, 0.33, 0.31), roughness: 0.6 })
+        put(mut s, c.rim, far[0], far[1], bloodshot.Material3D { albedo: v(0.52, 0.53, 0.55), metallic: 1.0, roughness: 0.24, clearcoat: 0.5, coat_roughness: 0.08 }); put(mut s, c.nut, far[0], far[1], bright())
+        // Hard braking heats the discs until they glow.
+        put(mut s, c.disc, spins[0], spins[1], bloodshot.Material3D { albedo: v(0.50, 0.49, 0.48), metallic: 1.0, roughness: 0.30, emission: v(3.4, 0.55, 0.05).mul(l.hot) }); put(mut s, c.holes, spins[0], spins[1], black)
+        put(mut s, c.caliper, grip[0], grip[1], bloodshot.Material3D { albedo: v(0.72, 0.30, 0.008), roughness: 0.35, clearcoat: 1.0, coat_roughness: 0.05 })
+        if e[0] < 0.01 { put(mut s, c.liner, hubs[0], hubs[1], black) }
+        if l.a0.guts {
+            put(mut s, n.arms, hold[0], hold[1], alu())
+            for k in 0..2u64 {
+                let foot = v(0.055, -0.060, -0.170); let top = v(0.055, 0.300, -0.330 - 0.05*e[k]); let d = top.sub(foot).unit()
+                near[k] = hold[k].compose(bloodshot.Transform3D.align_y(foot, d)); far[k] = near[k].compose(shift(v(0.0, 0.075 + 0.16*e[k], 0.0)))
+            }
+            put(mut s, n.damper, near[0], near[1], bright()); put(mut s, n.coil, far[0], far[1], crackle())
+        }
+    }
+}
+
+fn draw_cockpit(c: Car, mut s: bloodshot.Scene3D, p0: Pose, p1: Pose, t: f32, rev: f32) {
+    let a = p0.body; let b = p1.body; let k = c.pit
+    put(mut s, c.tub, a, b, bloodshot.Material3D { albedo: v(0.010, 0.010, 0.011), roughness: 0.7 }); put(mut s, k.leather, a, b, bloodshot.Material3D { albedo: v(0.026, 0.026, 0.029), roughness: 0.50 }); put(mut s, k.trim, a, b, satin())
+    put(mut s, k.glass, a, b, bloodshot.Material3D { albedo: v(0.002, 0.002, 0.0025), roughness: 0.2, clearcoat: 1.0, coat_roughness: 0.03 }); put(mut s, k.line, a, b, bloodshot.Material3D { emission: v(3.4, 0.50, 0.10) })
+    put(mut s, k.back, a, b, bloodshot.Material3D { albedo: v(0.16, 0.17, 0.18), metallic: 1.0, roughness: 0.02 }); put(mut s, k.glow, a, b, bloodshot.Material3D { emission: v(0.7, 0.9, 1.2) })
+    let h0 = helm(p0); let h1 = helm(p1)
+    put(mut s, k.accent, h0, h1, bloodshot.Material3D { albedo: v(0.55, 0.02, 0.02), roughness: 0.6 }); put(mut s, k.wheel, h0, h1, bloodshot.Material3D { albedo: v(0.030, 0.030, 0.033), roughness: 0.50 }); draw_arms(c, mut s, p0, p1); put(mut s, k.metal, h0, h1, bloodshot.Material3D { albedo: v(0.30, 0.31, 0.33), metallic: 1.0, roughness: 0.34 })
+    for i in 0..36u64 {
+        let u = i.to_f32()/35.0; let e = if u > 0.86 { v(6.0, 0.25, 0.12) } else { v(2.4, 2.7, 3.2) }
+        let at = bloodshot.Transform3D { y: v(0.0, 0.014 + 0.014*u, 0.0), z: v(0.0, 0.0, 0.0056), origin: v(0.6625, 0.872 + 0.007*u, 0.36 - 0.155 + 0.31*u) }
+        put(mut s, k.tick, a.compose(at), b.compose(at), bloodshot.Material3D { albedo: v(0.01, 0.01, 0.01), emission: if u <= rev { e } else { v(0.035, 0.040, 0.05) } })
+    }
+    let kmh = (p0.fast*3.6 + 0.5).to_u64()
+    for d in 0..3u64 {
+        let on = segment_digits([kmh/100, (kmh/10) % 10, kmh % 10][d]); let z0 = 0.36 - 0.034 + 0.034*d.to_f32()
+        for q in 0..7u64 {
+            if !on[q] { continue }
+            let cy = [0.019f32, 0.0095f32, -0.0095f32, -0.019f32, -0.0095f32, 0.0095f32, 0.0f32][q]; let cz = [0.0f32, 0.011f32, 0.011f32, 0.0f32, -0.011f32, -0.011f32, 0.0f32][q]; let tall = q == 1 || q == 2 || q == 4 || q == 5
+            let at = bloodshot.Transform3D { y: v(0.0, if tall { 0.0165 } else { 0.0032 }, 0.0), z: v(0.0, 0.0, if tall { 0.0032 } else { 0.0190 }), origin: v(0.6625, 0.838 + cy, z0 + cz) }
+            put(mut s, k.seg, a.compose(at), b.compose(at), bloodshot.Material3D { emission: v(2.6, 2.9, 3.3) })
+        }
+    }
+    let water = bloodshot.Material3D { albedo: v(1.0, 1.0, 1.0), roughness: 0.02, ior: 1.33, transmission: 1.0, transparent_shadows: true }
+    put(mut s, k.drops, a, b, water)
+    let climb = windscreen(0.5, 0.6).sub(windscreen(0.5, 0.5)).mul(1.1*t); put(mut s, k.runs, bloodshot.Transform3D { origin: a.point(climb), ..a }, bloodshot.Transform3D { origin: b.point(climb), ..b }, water)
+}
+
+/// Water and smoke thrown by one car. Each puff leaves from where that tyre stood when it was born.
+fn draw_wake(w: World, mut s: bloodshot.Scene3D, r: Ride, t: f32, shutter: f32, dry: bool, seed: u64) {
+    let water = bloodshot.Material3D { albedo: v(0.75, 0.80, 0.88), roughness: 0.12, diffuse_transmission: 0.55, emission: if dry { v(0.20, 0.11, 0.05) } else { v(0.26, 0.31, 0.38) } }
+    let life = 0.42f32; let cycle = life/16.0
+    for n in 0..4u64 {
+        let x = if n < 2 { FRONT_AXLE } else { REAR_AXLE }; let z = if n % 2 == 0 { 0.83f32 } else { -0.83f32 }
+        for i in 0..16u64 {
+            let born_n = std.f32.floor(t/cycle) - i.to_f32(); let born = born_n*cycle; let age = t - born; let id = (born_n + 256.0).to_u64() + n*37 + seed
+            let fast = r.fast(born)
+            if fast > 4.0 {
+                let from = course(r.at(born)).compose(shift(v(0.0, 0.0, r.lat(born))).rotated_about(v(0.0, 1.0, 0.0), r.slide(born))).point(v(x - 0.10, 0.03, z)); let axis = course(r.at(born))
+                let f0 = fly(v(0.0, 0.0, 0.0), age, fast, n < 2); let f1 = fly(v(0.0, 0.0, 0.0), age + shutter, fast, n < 2); let home = bloodshot.Transform3D { origin: from, ..axis }
+                let thin = if dry { 0.62f32 } else { 1.0f32 }
+                s.moving_instance(w.spray[id % 3], home.compose(f0.scaled(thin, thin, thin)), home.compose(f1.scaled(thin, thin, thin)), water)
+            }
+            if n >= 2 {
+                let slide = std.f32.min(std.f32.abs(r.slide(born))/0.30, 1.6)*clamp(fast/14.0, 0.0, 1.0); let burn = clamp(r.spin/60.0, 0.0, 1.0)*(if born > 0.0 { 1.0f32 } else { 0.0f32 })
+                let grow = 0.13 + (0.7 + 1.5*rnd(id, 63))*age*(1.0 + 0.35*slide + 0.2*burn)
+                let home = course(r.at(born)).compose(shift(v(0.0, 0.0, r.lat(born))).rotated_about(v(0.0, 1.0, 0.0), r.slide(born)))
+                let c = home.point(v(x - 0.15 + (4.5*clamp(fast/20.0, 0.0, 1.0) - 3.2*burn)*age, 0.08 + (0.5 + 2.4*rnd(id, 61))*age, z + (0.6*(if n == 2 { 1.0f32 } else { -1.0f32 }) + 3.4*(rnd(id, 62) - 0.5))*age))
+                let dense = ((if fast > 4.0 { 3.2f32 } else { 0.0f32 }) + 2.4*slide + 2.6*burn)*(1.0 - age/(life + 0.03))*(if dry { 0.55f32 } else { 1.0f32 })
+                if dense > 0.05 { s.mist(w.puff, bloodshot.Transform3D { x: v(grow*1.7, 0.0, 0.0), y: v(0.0, grow*0.85, 0.0), z: v(0.0, 0.0, grow), origin: c }, bloodshot.Mist3D { extinction: v(dense, dense, dense), source: if dry { v(0.24, 0.12, 0.05) } else { v(0.085, 0.092, 0.112).mul(0.65 + 0.7*rnd(id, 60)) }, roll: 5.0*age + id.to_f32(), folds: 1.0, seed: id }) }
+            }
+        }
+    }
+}
+/// Unburnt fuel in the pipes, `age` seconds after the shift: a hot core and three ragged tongues that ride with the car.
+fn draw_flame(w: World, mut s: bloodshot.Scene3D, p: Pose, p1: Pose, age: f32, seed: u64) {
+    if age < 0.0 || age > 0.17 { return }
+    let hot = 1.0 - age/0.18
+    for q in 0..2u64 {
+        let z = if q == 0 { 0.11f32 } else { -0.11f32 }; let lead = v(-2.24, 0.505 + 0.25*age, z)
+        for i in 0..3u64 {
+            let id = seed + q*7 + i*3; let size = (0.55 + 0.35*i.to_f32())*(0.8 + 0.4*rnd(id, 71)); let long = (0.14 + 2.6*age)*size; let k = (0.26 + 1.7*age)*size*hot*hot; let turn = 6.3*rnd(id, 72) + 9.0*age
+            let form = bloodshot.Transform3D { x: v(long, 0.0, 0.0), y: v(0.0, k*std.f32.cos(turn), k*std.f32.sin(turn)), z: v(0.0, -k*std.f32.sin(turn), k*std.f32.cos(turn)), origin: lead }
+            let glow = if i == 0 { v(14.0, 9.0, 5.0) } else if i == 1 { v(8.0, 2.6, 0.45) } else { v(4.2, 0.85, 0.10) }
+            s.moving_instance(w.blaze[(id + (age*48.0).to_u64()) % 3], p.body.compose(form), p1.body.compose(form), bloodshot.Material3D { albedo: v(0.0, 0.0, 0.0), roughness: 1.0, emission: glow.mul(hot) })
+        }
+        let wide = 0.24 + 2.2*age; let turn = 3.1*q.to_f32() + 0.7; let fly = bloodshot.Transform3D { x: v(0.16 + 3.2*age, 0.0, 0.0), y: v(0.0, wide*std.f32.cos(turn), wide*std.f32.sin(turn)), z: v(0.0, -wide*std.f32.sin(turn), wide*std.f32.cos(turn)), origin: lead }
+        s.moving_instance(w.embers, p.body.compose(fly), p1.body.compose(fly), bloodshot.Material3D { albedo: v(0.0, 0.0, 0.0), roughness: 1.0, emission: v(9.0, 3.2, 0.6).mul(hot) })
+        let c = 0.032*hot*hot; let core = bloodshot.Transform3D { x: v(0.05 + 0.5*age, 0.0, 0.0), y: v(0.0, c, 0.0), z: v(0.0, 0.0, c), origin: lead.add(v(-0.03 - 0.4*age, 0.0, 0.0)) }
+        s.moving_instance(w.puff, p.body.compose(core), p1.body.compose(core), bloodshot.Material3D { albedo: v(0.0, 0.0, 0.0), roughness: 1.0, emission: (if age < 0.05 { v(7.0, 9.0, 17.0) } else { v(18.0, 8.0, 2.4) }).mul(hot) })
+    }
+}

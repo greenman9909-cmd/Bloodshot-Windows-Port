@@ -15,6 +15,8 @@ struct Batch {
     mists:u32, contactRange:f32, contactLoss:f32,
     fogSunInscatter:f32, fogAnisotropy:f32, sphereTop:u32,
     fog0:vec4f, fog1:vec4f, fog3:vec4f, fog4:vec4f,
+    // Traced columns [x,y) of a region; the whole width otherwise.
+    clip:vec4u,
 }
 struct Object {
     x:vec4f, y:vec4f, z:vec4f, offset:vec4f, base:vec4f,

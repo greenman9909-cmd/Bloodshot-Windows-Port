@@ -1,0 +1,92 @@
+/// The duel, shot by shot. Everything is a function of time: footwork, blades, contact, camera.
+namespace bloodshot.duel
+
+const SHOTS: u64 = 16
+const CUT: [u64; 17] = [0, 60, 90, 120, 140, 180, 200, 220, 240, 270, 300, 340, 360, 410, 440, 470, 530]
+/// When steel meets, in the shot's own time; 9 means never.
+const HIT: [f32; 16] = [9.0, 9.0, 9.0, 9.0, 9.0, 0.17, 0.34, 0.34, 0.50, 0.43, 0.0, 0.20, 0.64, 9.0, 9.0, 9.0]
+fn start(i: u64) -> f32 { CUT[i].to_f32()/24.0 }
+fn shot_of(t: f32) -> u64 { let f = (t*24.0 + 0.01).to_u64(); let i = 0u64; while i + 1 < SHOTS && CUT[i + 1] <= f { i += 1 }; i }
+/// Film time to scene time: steel meeting steel holds the moment, the leap is stretched.
+fn warp(i: u64, u: f32) -> f32 {
+    if i == 12 { return if u < 0.42 { u*1.15 } else if u < 1.55 { 0.483 + (u - 0.42)*0.42 } else { 0.9576 + (u - 1.55)*1.15 } }
+    if i >= 5 && i <= 9 { let h = HIT[i]; let hold = 0.13f32; let k = 0.16f32; return if u < h { u } else if u < h + hold { h + (u - h)*k } else { h + hold*k + (u - h - hold) } }
+    u
+}
+@derive(Copy)
+struct Now { u: f32, a: bloodshot.Transform3D, sa: Stance, b: bloodshot.Transform3D, sb: Stance, flash: f32, crack: f32, eyes: f32 }
+@derive(Copy)
+struct Key { t: f32, s: Stance, e: f32 }
+/// Through a list of stances. `e` > 1 gathers speed into the next one, `e` < 1 arrives fast and settles, 0 is even.
+fn keyed(k: [Key], u: f32) -> Stance { if u <= k[0].t { return k[0].s }; for i in 1..k.len() { if u < k[i].t { let w = (u - k[i - 1].t)/(k[i].t - k[i - 1].t); let q = if k[i].e > 1.0 { std.f32.pow(w, k[i].e) } else if k[i].e > 0.0 { 1.0 - std.f32.pow(1.0 - w, 1.0/k[i].e) } else { w*w*(3.0 - 2.0*w) }; return s_mix(k[i - 1].s, k[i].s, q) } }; k[k.len() - 1].s }
+fn key(t: f32, s: Stance, e: f32) -> Key { Key { t, s, e } }
+fn hit_r() -> Stance { stance(legs(0.46, 0.42, 0.16, 0.12, 0.14), v(0.50, 1.36, 0.02), v(0.84, 0.50, 0.16), v(0.50, -0.85, 0.0)) }
+fn low_l() -> Stance { stance(legs(0.52, 0.38, 0.22, 0.42, 0.26), v(0.46, 0.92, -0.18), v(0.62, -0.50, -0.58), v(-0.2, -0.8, -0.5)) }
+fn from_r() -> Stance { stance(legs(0.42, 0.40, 0.18, -0.62, 0.06), v(0.12, 1.26, 0.38), v(-0.30, 0.10, 0.95), v(0.95, 0.0, 0.30)) }
+fn through() -> Stance { stance(legs(0.48, 0.38, 0.18, 0.05, 0.12), v(0.52, 1.22, 0.02), v(0.98, 0.05, 0.12), v(0.12, 0.0, -0.99)) }
+fn to_l() -> Stance { stance(legs(0.50, 0.36, 0.18, 0.62, 0.14), v(0.38, 1.20, -0.30), v(0.10, 0.06, -0.99), v(-0.99, 0.0, -0.10)) }
+fn guard_up() -> Stance { stance(legs(0.34, 0.50, 0.24, -0.10, -0.08), v(0.36, 1.62, 0.26), v(0.24, 0.20, -0.95), v(0.60, 0.80, 0.0)) }
+fn guard_side() -> Stance { stance(legs(0.32, 0.48, 0.17, -0.18, 0.0), v(0.42, 1.14, 0.10), v(0.20, 0.94, -0.26), v(0.9, 0.0, 0.4)) }
+fn locked() -> Stance { stance(legs(0.40, 0.60, 0.22, 0.10, 0.20), v(0.34, 1.26, 0.0), v(0.30, 0.94, 0.16), v(0.94, -0.30, 0.0)) }
+fn rise() -> Stance { stance(legs(0.50, 0.40, 0.08, 0.05, -0.06), v(0.44, 1.56, 0.20), v(0.42, 0.82, 0.38), v(0.4, 0.3, -0.8)) }
+fn duck() -> Stance { stance(legs(0.66, 0.62, 0.47, -0.30, 0.52), v(0.10, 0.62, 0.34), v(-0.80, 0.02, 0.58), v(0.3, -0.9, 0.0)) }
+fn kneel() -> Stance { let b = legs(0.42, 0.56, 0.50, 0.0, 0.34); b.heel = v(0.0, 0.0, 0.0); b.head = v(0.0, 0.35, 0.0); b.toe = v(0.2, -0.1, 0.0); stance(b, v(0.50, 0.80, 0.02), v(0.06, -1.0, 0.02), v(1.0, 0.0, 0.0)) }
+fn aloft(s: Stance) -> Stance { let q = s; q.b.hip = v(0.0, 1.06, 0.0); q.b.lf = v(-0.52, 0.30, -0.16); q.b.rf = v(0.26, 0.42, 0.16); q.b.toe = v(0.2, -0.1, 0.0); q }
+fn carry() -> Stance { let b = legs(0.12, 0.12, 0.03, 0.0, 0.03); stance(b, v(0.26, 0.96, 0.22), v(0.62, -0.74, 0.24), v(-0.7, -0.6, 0.0)) }
+/// Feet that stay where they are put: each holds its flagstone until the body has moved past, then steps.
+fn tread(s: Stance, x: f32, stride: f32, lift: f32) -> Stance { let q = s; for k in 0..2u64 { let c = x/stride + 0.5*k.to_f32(); let n = std.f32.floor(c); let f = c - n; let g = ramp(0.52, 1.0, f); let off = (n + g - c + 0.5 - 0.24)*stride; let up = if f > 0.52 { lift*std.f32.sin((f - 0.52)/0.48*3.1416) } else { 0.0f32 }; if k == 0 { q.b.lf = q.b.lf.add(v(off, up, 0.0)) } else { q.b.rf = q.b.rf.add(v(off, up, 0.0)) } }; q }
+/// Running low with the blade trailing. `x` is the ground covered.
+fn sprint(s: Stance, x: f32) -> Stance { let q = s; let stride = 2.3f32; let c = x/stride; q.b.hip = v(0.04, 0.94 + 0.045*std.f32.abs(std.f32.sin(c*TAU)), 0.0); q.b.hipr = v(-0.10 + 0.10*std.f32.sin(c*TAU), 0.20, 0.0); q.b.chest = v(-0.18, 0.44, 0.0); q.b.head = v(0.12, 0.10, 0.0); for k in 0..2u64 { let a = (c + 0.5*k.to_f32())*TAU; let y = std.f32.max(0.0, std.f32.sin(a)); let f = v(0.56*std.f32.cos(a) + 0.04, 0.34*y + (if std.f32.cos(a) < -0.6 { 0.10f32 } else { 0.0f32 }), if k == 0 { -0.12f32 } else { 0.12f32 }); if k == 0 { q.b.lf = f; q.b.heel.x = 0.0 } else { q.b.rf = f } }; q.b.toe = v(0.05, -0.05, 0.0); q }
+fn facing(x: f32, z: f32, y: f32, a: f32) -> bloodshot.Transform3D { turned(v(x, y, z), a) }
+/// Where two blades come nearest, and the shift that brings them together there.
+fn meet(mut n: Now, w: f32) -> bloodshot.V3 {
+    let p = n.a.point(n.sa.h); let d = n.a.vector(n.sa.d); let q = n.b.point(n.sb.h); let e = n.b.vector(n.sb.d); let r = p.sub(q); let b = d.dot(e); let c = d.dot(r); let f = e.dot(r); let den = std.f32.max(0.05, 1.0 - b*b); let s = clamp((b*f - c)/den, 0.18, 0.62); let t = clamp(b*s + f, 0.18, 0.62); s = clamp(b*t - c, 0.18, 0.62)
+    let x = p.add(d.mul(s)); let y = q.add(e.mul(t)); let gap = y.sub(x); let k = 0.5*w*(1.0 - 0.012/std.f32.max(0.012, gap.length())); let ga = gap.mul(k); n.sa.h = n.sa.h.add(v(ga.dot(n.a.x), ga.dot(n.a.y), ga.dot(n.a.z))); let gb = gap.mul(-k); n.sb.h = n.sb.h.add(v(gb.dot(n.b.x), gb.dot(n.b.y), gb.dot(n.b.z))); x.add(y).mul(0.5)
+}
+fn near(u: f32, h: f32, before: f32, after: f32) -> f32 { if u < h { ramp(h - before, h, u) } else { 1.0 - ramp(h, h + after, u) } }
+fn now(t: f32, i: u64) -> Now {
+    let u = warp(i, t - start(i)); let br = 0.012*std.f32.sin(t*2.4); let pi = 3.14159265f32; let n = Now { u, a: facing(-4.4, 0.0, 0.0, 0.0), sa: g_mid(), b: facing(4.4, 0.0, 0.0, pi), sb: g_side(), flash: 0.0, crack: 0.0, eyes: 1.0 }
+    if i == 0 { let x = 0.62*ramp(0.3, 2.4, u); n.a.origin.x = -4.9 + x; n.b.origin.x = 4.9 - x; n.sa = tread(g_mid(), x, 0.62, 0.05); n.sb = tread(g_side(), x + 0.2, 0.62, 0.05); n.flash = std.f32.exp(-std.f32.abs(u - 1.30)*(if u < 1.30 { 40.0f32 } else { 5.0f32 })) }
+    if i == 1 { n.sa.b.chest.y += br; n.sa.b.head = v(0.10 - 0.22*ramp(0.2, 1.1, u), 0.06, 0.05*std.f32.sin(u*2.0)) }
+    if i == 2 { n.sb.b.chest.y += br; n.sb.b.head = v(0.25 - 0.20*ramp(0.0, 0.9, u), 0.10 - 0.08*ramp(0.3, 0.8, u), 0.0); n.eyes = 0.5 + 1.6*ramp(0.45, 0.75, u) }
+    if i == 3 { n.sa = keyed([key(0.0, g_mid(), 0.0), key(0.62, g_tail(), 0.5)], u); n.sb = keyed([key(0.1, g_side(), 0.0), key(0.7, g_high(), 0.5)], u); n.a.origin.x = -4.3 - 0.20*ramp(0.0, 0.5, u) }
+    if i == 4 { let x = 7.3*std.f32.pow(clamp(u/1.667, 0.0, 1.0), 1.22); n.a.origin.x = -8.3 + x; n.b.origin.x = 8.3 - x; let r = ramp(1.36, 1.667, u); n.sa = s_mix(sprint(g_tail(), x), g_tail(), r*0.5); n.sb = s_mix(sprint(g_side(), x + 1.0), g_high(), r) }
+    if i == 5 { let k = ramp(0.0, 0.8, u); n.a.origin.x = -1.02 + 0.10*k; n.b.origin.x = 1.02 + 0.16*k; n.sa = keyed([key(-0.10, g_tail(), 0.0), key(0.17, hit_r(), 1.8), key(0.75, rise(), 0.6)], u); n.sb = keyed([key(-0.10, g_high(), 0.0), key(0.17, hit_r(), 2.2), key(0.80, guard_side(), 0.0)], u) }
+    if i == 6 { n.a.origin.x = -0.98 + 0.16*ramp(0.05, 0.34, u); n.b.origin.x = 0.98 + 0.14*ramp(0.25, 0.75, u); n.sa = keyed([key(0.0, g_side(), 0.0), key(0.34, through(), 2.4), key(0.60, to_l(), 0.5), key(0.9, from_r(), 0.0)], u); n.sb = keyed([key(0.0, rise(), 0.0), key(0.30, guard_side(), 0.6), key(0.9, g_high(), 0.0)], u) }
+    if i == 7 { n.a.origin.x = -0.95 - 0.12*ramp(0.3, 0.6, u); n.b.origin.x = 0.95 - 0.20*ramp(0.0, 0.34, u); n.sa = keyed([key(0.0, from_r(), 0.0), key(0.31, guard_up(), 0.5), key(0.9, hit_r(), 0.0)], u); n.sb = keyed([key(0.0, g_high(), 0.0), key(0.34, hit_r(), 2.6), key(0.80, low_l(), 0.6)], u) }
+    if i == 8 { let a = 1.9*ramp(0.0, 1.25, u) - 0.5; let r = 1.0 + 0.32*std.f32.cos(std.f32.min(3.1, (u - 0.5)*5.0) + 3.1416)*(if u > 0.5 { 1.0f32 } else { 1.0f32 }); r = 1.05 + 0.30*(1.0 - near(u, 0.5, 0.45, 0.6)); n.a = facing(-r*std.f32.cos(a), r*std.f32.sin(a), 0.0, a); n.b = facing(r*std.f32.cos(a), -r*std.f32.sin(a), 0.0, a + pi); n.sa = tread(keyed([key(0.0, rise(), 0.0), key(0.50, hit_r(), 2.4), key(1.0, low_l(), 0.5)], u), a*1.0, 0.7, 0.10); n.sb = tread(keyed([key(0.0, from_r(), 0.0), key(0.50, hit_r(), 2.4), key(1.05, guard_side(), 0.0)], u), a*1.0 + 0.3, 0.7, 0.10) }
+    if i == 9 { n.a.origin.x = -1.02 + 0.75*ramp(0.40, 1.1, u); n.a.origin.z = 0.62*ramp(0.40, 1.0, u); n.b.origin.x = 1.05 - 0.34*ramp(0.1, 0.46, u); n.sa = keyed([key(0.0, hit_r(), 0.0), key(0.36, duck(), 0.7), key(0.78, duck(), 0.0), key(1.15, rise(), 0.0)], u); n.sb = keyed([key(0.0, from_r(), 0.0), key(0.18, from_r(), 0.0), key(0.46, through(), 2.0), key(0.66, to_l(), 0.6), key(1.2, guard_side(), 0.0)], u); let hi = v(0.0, 0.32, 0.0).mul(near(u, 0.46, 0.25, 0.25)); n.sb.h = n.sb.h.add(hi) }
+    if i == 10 { let w = 0.05*std.f32.sin(u*7.0) + 0.02*std.f32.sin(u*19.0); let p = 0.10*ramp(0.0, 1.6, u); n.a.origin.x = -0.80 + w + p; n.b.origin.x = 0.80 + w + p; n.sa = locked(); n.sb = locked(); n.sa.h = n.sa.h.add(v(0.0, 0.10*ramp(0.0, 1.5, u) + 0.4*w, 0.0)); n.sb.h = n.sb.h.add(v(0.0, 0.10*ramp(0.0, 1.5, u) - 0.4*w, 0.0)); n.sa.b.lf.x -= w + p; n.sa.b.rf.x -= w + p; n.sb.b.lf.x += w + p; n.sb.b.rf.x += w + p; n.sa.b.head = v(0.0, -0.05, 0.10); n.sb.b.head = v(0.0, -0.05, -0.10); n.eyes = 1.6 }
+    if i == 11 { let k = 1.0 - std.f32.exp(-std.f32.max(0.0, u - 0.20)*4.2); n.a.origin.x = -0.74 - 3.3*k; n.b.origin.x = 0.86 - 0.35*ramp(0.0, 0.2, u); n.sa = keyed([key(0.0, locked(), 0.0), key(0.20, locked(), 0.0), key(0.42, guard_side(), 0.6), key(0.9, g_tail(), 0.0)], u); n.sa.b.hip.y -= 0.08*k; n.sb = keyed([key(0.0, locked(), 0.0), key(0.20, hit_r(), 1.6), key(0.8, low_l(), 0.5)], u) }
+    if i == 12 { let k = clamp((u - 0.10)/1.40, 0.0, 1.0); let y = 1.75*4.0*k*(1.0 - k); n.a = facing(mix(-3.4, 3.2, k), 0.50, y, 0.0); n.b = facing(mix(3.4, -3.2, k), -0.50, y*0.96, pi); let f = ramp(0.0, 0.10, k)*(1.0 - ramp(0.88, 1.0, k)); let sa = keyed([key(0.0, g_tail(), 0.0), key(0.42, g_high(), 0.0), key(0.64, hit_r(), 2.2), key(0.95, low_l(), 0.5)], u); let sb = keyed([key(0.0, g_side(), 0.0), key(0.42, from_r(), 0.0), key(0.64, hit_r(), 2.2), key(0.95, to_l(), 0.5)], u); n.sa = s_mix(sa, aloft(sa), f); n.sb = s_mix(sb, aloft(sb), f); n.flash = 1.0*std.f32.exp(-std.f32.abs(u - 0.52)*(if u < 0.52 { 60.0f32 } else { 6.0f32 })) }
+    if i == 13 { let k = 1.0 - std.f32.exp(-u*3.4); n.a = facing(1.6 + 1.5*k, 0.45, 0.0, 0.0); n.b = facing(-1.6 - 1.5*k, -0.45, 0.0, pi); n.sa = keyed([key(0.0, duck(), 0.0), key(0.15, duck(), 0.0), key(1.2, low_l(), 0.0)], u); n.sa.b.hip.y -= 0.12; n.sb = keyed([key(0.0, duck(), 0.0), key(0.25, duck(), 0.0), key(1.25, to_l(), 0.0)], u); n.sb.b.hip.y -= 0.12 }
+    if i == 14 { n.b = facing(-3.1, -0.45, 0.0, pi); n.sb = to_l(); n.sb.b.hipr.x = 0.0; n.sb.b.chest = v(0.0, 0.10 + 0.20*ramp(0.6, 1.2, u), 0.0); n.sb.b.head = v(0.12*ramp(0.0, 0.3, u), 0.04 + 0.24*ramp(0.7, 1.2, u), 0.0); n.a = facing(3.1, 0.45, 0.0, 0.0); n.sa = low_l(); n.crack = std.f32.max(0.0, u - 0.42); n.eyes = 1.5*(1.0 - ramp(0.40, 0.95, u)) }
+    if i == 15 { n.b = facing(-3.1, -0.45, 0.0, pi); n.sb = kneel(); n.sb.b.chest.y += 0.10*ramp(0.0, 2.2, u); n.eyes = 0.0; n.crack = 9.0; let x = 0.95*u; n.a = facing(-0.3 + x, 0.35, 0.0, 0.0); n.sa = tread(carry(), x, 0.98, 0.11); n.sa.b.hip.y += 0.018*std.f32.cos(x/0.98*TAU*2.0); n.sa.b.chest.x = 0.07*std.f32.sin(x/0.98*TAU); n.flash = 0.9*std.f32.exp(-std.f32.abs(u - 1.55)*(if u < 1.55 { 40.0f32 } else { 4.0f32 })) }
+    if i == 5 || i == 6 || i == 7 || i == 8 || i == 12 { let c = meet(mut n, near(u, HIT[i], 0.16, 0.14)); let _c = c }
+    if i == 10 || (i == 11 && u < 0.2) { let c = meet(mut n, 1.0); let _c = c }
+    n
+}
+/// Where the blades touch in shot `i`.
+fn contact(i: u64, t: f32) -> bloodshot.V3 { let h = if i == 10 { t } else { start(i) + HIT[i] }; if i == 12 { h = start(12) + 0.42 + (0.64 - 0.483)/0.42 }; let n = now(h, i); if i == 9 { return n.b.point(n.sb.h.add(n.sb.d.mul(0.60))) }; meet(mut n, 1.0) }
+fn shake(t: f32, k: f32) -> bloodshot.V3 { v(std.f32.sin(t*61.0) + 0.6*std.f32.sin(t*97.0 + 1.0), std.f32.sin(t*73.0 + 2.0) + 0.5*std.f32.sin(t*113.0), std.f32.sin(t*67.0 + 4.0)).mul(k) }
+fn lens(eye: bloodshot.V3, aim: bloodshot.V3, f: f32, stop: f32, roll: f32) -> bloodshot.Camera3D { bloodshot.Camera3D { roll_deg: roll, ..shot(eye, aim, eye.distance(aim), f, stop) } }
+fn view(t: f32, i: u64) -> bloodshot.Camera3D {
+    let q = t - start(i); let k = clamp(q*24.0/(CUT[i + 1] - CUT[i]).to_f32(), 0.0, 1.0); let n = now(t, i); let u = n.u; let a = n.a.point(v(0.0, 1.15, 0.0)); let b = n.b.point(v(0.0, 1.15, 0.0)); let m = a.add(b).mul(0.5)
+    let blow = if HIT[i] < 8.0 && u >= HIT[i] && i != 10 { std.f32.exp(-(u - HIT[i])*9.0) } else { 0.0f32 }; let jit = shake(t, 0.0035).add(shake(t*1.7, 0.028*blow))
+    if i == 0 { let e = ramp(0.0, 1.05, k); return lens(mix3(v(-5.6, 5.4, 8.6), v(1.2, 0.85, 7.6), e), mix3(v(0.0, 2.0, -4.0), v(0.0, 1.55, 0.0), e), 0.024, 5.6, 0.0) }
+    if i == 1 { let h = n.a.point(v(0.06, 1.79, 0.0)); return lens(h.add(v(1.05 - 0.38*k, -0.06, 0.42 - 0.22*k)).add(jit.mul(0.4)), h.add(v(0.0, 0.035, 0.0)), 0.050, 2.8, -2.0) }
+    if i == 2 { let h = n.b.point(v(0.06, 1.79, 0.0)); return lens(h.add(v(-0.62 - 0.20*k, -0.10, 0.30 + 0.16*k)).add(jit.mul(0.4)), h.add(v(0.0, 0.035, 0.0)), 0.050, 2.8, 3.0) }
+    if i == 3 { return lens(mix3(v(-6.4, 0.55, 1.05), v(-5.7, 0.26, 0.90), ramp(0.0, 0.9, k)).add(jit), v(-1.0, 1.15, 0.05), 0.024, 5.6, -5.0) }
+    if i == 4 { let f = ramp(0.55, 1.0, k); return lens(mix3(a.add(v(0.55, -0.72, 2.9)), v(0.3, 0.55, 3.5), f).add(shake(t, 0.012)), mix3(a.add(v(0.75, -0.05, 0.0)), v(0.0, 1.2, 0.0), f), 0.024, 8.0, 4.0 - 6.0*f) }
+    if i == 5 { return lens(m.add(v(0.75 - 0.9*k, 0.10 - 0.25*k, 2.45 - 0.35*k)).add(jit), m.add(v(0.0, 0.22, 0.0)), 0.028, 5.6, -6.0) }
+    if i == 6 { return lens(b.add(v(0.85 - 0.15*k, 0.45, 1.05 + 0.25*k)).add(jit), a.add(v(0.35, 0.12, 0.0)), 0.030, 5.6, 5.0) }
+    if i == 7 { return lens(a.add(v(-0.15 + 0.2*k, -0.80, 1.95)).add(jit), m.add(v(0.10, 0.42, 0.0)), 0.026, 5.6, -8.0) }
+    if i == 8 { let r = 0.7*k; return lens(v(1.6*std.f32.sin(r), 5.3 - 0.8*k, 1.6*std.f32.cos(r)).add(jit), v(0.0, 0.9, 0.0), 0.030, 8.0, 14.0*k - 7.0) }
+    if i == 9 { return lens(mix3(v(-1.9, 0.62, 2.25), v(-1.25, 0.80, 2.75), k).add(jit), v(-0.25 + 0.3*k, 1.12, 0.1), 0.026, 5.6, 3.0) }
+    if i == 10 { let c = m.add(v(0.0, 0.42, 0.0)); let g = 0.62 - 1.05*k; return lens(c.add(v(1.85*std.f32.sin(g), -0.14 + 0.16*k, 1.85*std.f32.cos(g))).add(shake(t, 0.004)), c.sub(v(0.0, 0.08, 0.0)), 0.034, 4.0, 4.0 - 8.0*k) }
+    if i == 11 { return lens(v(-0.2 - 1.9*ramp(0.1, 1.0, k), 0.32, 2.5).add(jit), mix3(m.add(v(0.0, 0.1, 0.0)), a.add(v(0.45, -0.15, 0.0)), ramp(0.1, 0.8, k)), 0.024, 8.0, -5.0) }
+    if i == 12 { let e = ramp(0.0, 0.5, k); return lens(mix3(v(-0.8, 0.42, 4.9), v(0.4, 0.95, 3.7), k).add(jit), mix3(v(0.0, 1.3, 0.0), m.add(v(0.0, 0.18, 0.0)), 0.35 + 0.65*e), 0.026, 8.0, 5.0*(k - 0.5)) }
+    if i == 13 { return lens(mix3(v(4.7, 0.40, 1.65), v(5.1, 0.55, 1.25), k).add(jit), v(1.2, 0.86, 0.15), 0.028, 4.0, 0.0) }
+    if i == 14 { let h = n.b.point(v(0.06, 1.76, 0.0)); return lens(h.add(v(-0.88 + 0.12*k, -0.04, 0.26 - 0.20*k)).add(jit.mul(0.4)), h.add(v(0.0, 0.01, 0.0)), 0.046, 2.8, 3.0) }
+    let g = ramp(0.0, 1.0, k); lens(mix3(v(3.3, 0.45, -0.75), v(4.9, 1.10, -1.05), g), mix3(v(0.0, 1.05, -0.05), v(0.4, 1.28, 0.02), g), 0.028, 4.0, 0.0)
+}
