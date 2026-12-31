@@ -3,3 +3,4 @@
 /target/
 __pycache__/
 *.pyc
+/cut[0-9]*.jpg
