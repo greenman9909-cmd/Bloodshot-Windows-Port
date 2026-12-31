@@ -2,7 +2,7 @@
 SPEC.py (in the current folder) holds BPF (output frames per beat, 1 if the times are already frames) and SHOTS. FRAMES/<film>/f0.png, f1.png, ... are the rendered pictures.
 Shot: (beat, film, a, b, {options}) shows film frames a..b until the next shot's beat; a > b plays backwards. The last line of SHOTS is (end beat, (beat, beats, title, size, y), ...).
 Options: ease (fast, ramp, snap), t=(transition, beats, args) into this shot, punch, shake, zoom, hit=[(beat, mode)] impact picture, via=[(beat, frame)] picture that must land on a moment, fade, style.
-CLEAN=1 leaves the titles out. STRICT=1 only uses finished final pictures and leaves a frame out when one is missing (run it again later). J = worker count.
+--cuts prints the first picture of every shot (for vertical.py) and makes nothing. CLEAN=1 leaves the titles out. STRICT=1 only uses finished final pictures and leaves a frame out when one is missing (run it again later). J = worker count.
 Finished pictures are kept, so it can be stopped and started again. After you change a shot, delete the output pictures that use it (stale.py lists them)."""
 import sys
 if __name__=='__main__' and len(sys.argv)<4: sys.exit(__doc__)
@@ -80,7 +80,8 @@ def make(a,M):
     if small: return k,cv2.resize(I,small,interpolation=cv2.INTER_AREA)
     cv2.imwrite(f'{out}/f{k:05d}.png',I,[cv2.IMWRITE_PNG_COMPRESSION,1]); return k,1
 if __name__=='__main__':
-    m,E,O=sys.argv[1:4]; os.environ['EDIT_FRAMES']=E; os.makedirs(O,exist_ok=True); M=importlib.import_module(m); N=int(M.SHOTS[-1][0]*M.BPF); q=sys.argv[4:]; w=int(os.environ.get('J','6'))
+    m,E,O=sys.argv[1:4]; os.environ['EDIT_FRAMES']=E; '--cuts' in sys.argv or os.makedirs(O,exist_ok=True); M=importlib.import_module(m); N=int(M.SHOTS[-1][0]*M.BPF); q=sys.argv[4:]; w=int(os.environ.get('J','6'))
+    if '--cuts' in q: print(*[round(s[0]*M.BPF) for s in M.SHOTS[:-1]]); sys.exit()
     if '--sheet' in q:
         i=q.index('--sheet'); st,co=int(q[i+1]),int(q[i+2]); r=[int(x) for x in q[:i]]; a,b=(r+[0,N])[:2] if len(r)==2 else (0,N); sz=(1920//co,1080//co)
         with ProcessPoolExecutor(w) as x: R=list(x.map(job,[(m,k,None,sz) for k in range(a,b,st)]))

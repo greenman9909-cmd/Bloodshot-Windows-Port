@@ -13,6 +13,7 @@ The engine's own manual is `skills/bloodshot/SKILL.md`. Read it for the exact ca
 
 ## The order
 
+0. **Read `LOG.md`.** It lists what is still weak. Pick at most two open points for this film.
 1. **Brief.** Write the film down second by second: place, camera, light, action, sound, and what must never happen. `references/prompt.md`
 2. **Song first.** Find tempo, bars and drops with `scripts/song.py`. Plan the cuts on bars. `references/edit-and-sound.md`
 3. **Model the hero alone.** One object, neutral light, four sides. Do not build the world until the hero looks right close up. `references/modelling.md`
@@ -23,6 +24,7 @@ The engine's own manual is `skills/bloodshot/SKILL.md`. Read it for the exact ca
 8. **Render** full size through `scripts/queue.sh`. `references/fast-rendering.md`
 9. **Cut** with `scripts/edit.py`, move the cut to the song with `scripts/retime.py`, mix with `scripts/mixlib.py`.
 10. **Check the finished file** with `scripts/cutcheck.py`, look at its sheets, and let a person listen.
+11. **Write the log.** Every fault with its cause, fix and new check goes into `LOG.md`, and the lesson into the guide or script it belongs to.
 
 If one shot changes, delete only its pictures and run the queue again. `scripts/stale.py` lists the edit pictures that used them.
 
@@ -48,6 +50,7 @@ If one shot changes, delete only its pictures and run the queue again. `scripts/
 | How do I render fast? | `references/fast-rendering.md` |
 | How do I cut and mix? | `references/edit-and-sound.md` |
 | How does it get better instead of only different? | `references/improvement-loop.md` |
+| What went wrong before, what is still open? | `LOG.md` |
 
 | Script | Does |
 |---|---|
@@ -58,8 +61,10 @@ If one shot changes, delete only its pictures and run the queue again. `scripts/
 | `scripts/edit.py SPEC FRAMES OUT` | the cut, transitions and titles |
 | `scripts/retime.py PLAN` | moves a finished cut to another song |
 | `scripts/mixlib.py` | places sounds and checks the sound rules |
+| `scripts/vertical.py` | upright version for phones that follows the action |
+| `scripts/fxlib.py`, `scripts/conform.py` | used by the scripts above: transitions and titles, song timing |
 | `scripts/stale.py` | which edit pictures use a changed range |
-| `scripts/cutcheck.py FILE` | freezes, black and sheets of the finished video |
+| `scripts/cutcheck.py FILE` | freezes, black and sheets of the finished video, any size and rate |
 | `scripts/compare.py`, `scripts/loop.py` | score a render against a drawing; KEEP, REVERT, PASS or CHANGE METHOD |
 
 The Python scripts need `numpy scipy opencv-python pillow soundfile` and FFmpeg on the PATH. The shell script needs Git Bash.

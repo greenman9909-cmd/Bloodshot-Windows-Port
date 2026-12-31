@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-31: film skill, improvement log and upright videos
+
+- `skills/bloodshot-short-films/LOG.md`: every fault from the first films with cause, fix and check, and an open list to work on next. The skill now reads it before a film and adds to it after.
+- `scripts/vertical.py`: an upright 1080x1920 version of a wide film that follows the action, with frames you can correct by hand.
+- `scripts/edit.py --cuts` prints the exact cut list. `scripts/cutcheck.py` handles any size and frame rate.
+
 ## 2026-12-31: ray cores, denoiser, five films and the film skill
 
 **Rendering on Windows**

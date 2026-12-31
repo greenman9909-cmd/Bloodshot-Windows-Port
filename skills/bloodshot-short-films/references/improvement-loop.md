@@ -43,4 +43,6 @@ Copy the approved version before each change. Compare with it, not with your mem
 
 ## Tell the truth in the log
 
+The log is `LOG.md`, next to `SKILL.md`. Read its open list before a film and add to it after. A lesson counts as learned when a guide, a script or a check changed because of it.
+
 Write what failed as well. Write what nobody has checked. "It builds" is not "I looked at it", and "I looked at three frames" is not "I watched it".

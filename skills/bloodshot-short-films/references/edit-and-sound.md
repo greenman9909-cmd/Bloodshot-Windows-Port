@@ -57,6 +57,22 @@ It also writes a map from old beat to new second. Send every sound effect throug
 - Backwards pictures need no backwards sound.
 - The song stays on top. Effects are felt more than heard.
 
+## Upright version for phones
+
+```bash
+python scripts/edit.py mycut FRAMES OUT --cuts > work/cuts.txt    # exact cuts, if you have the edit list
+python scripts/vertical.py track film.mp4 work                    # guesses the frame for every shot
+python scripts/vertical.py make film.mp4 work upright.mp4
+```
+
+Make the folder `work` first. The guess follows detail, warm colour and movement, so it often misses a dark figure or picks one of two people. Look at the sheets, correct `keys.json`, run `track` again. In our edit 21 of 106 shots needed a hand. Follow **one** fighter through a shot and switch only at a cut or a big hit.
+
+It is an enlarged crop: a little softer than the wide film. Say so when you hand it over.
+
+## A narrator
+
+Write the words last, when pictures and music are final. Every claim must be true for the finished film. Then turn the finished sound back into text and compare it with the script and with what really happened.
+
 ## Finish
 
 `python scripts/cutcheck.py film.mp4 1 out` reads the finished file and prints frozen, nearly still and dark parts, and draws sheets. Then a person or a model that can hear listens to all of it.
